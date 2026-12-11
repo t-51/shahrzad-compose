@@ -1,0 +1,202 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Kotlin",
+  "scopeName": "source.kotlin",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#package-header" },
+    { "include": "#import-statement" },
+    { "include": "#annotations" },
+    { "include": "#strings" },
+    { "include": "#char-literal" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#class-declaration" },
+    { "include": "#function-declaration" },
+    { "include": "#function-call" },
+    { "include": "#types" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.documentation.kotlin",
+          "begin": "/\\*\\*",
+          "end": "\\*/",
+          "patterns": [
+            {
+              "match": "@[a-zA-Z_][a-zA-Z0-9_]*",
+              "name": "storage.type.class.jsdoc.kotlin"
+            }
+          ]
+        },
+        {
+          "name": "comment.block.kotlin",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "patterns": [{ "include": "#comments" }]
+        },
+        {
+          "name": "comment.line.double-slash.kotlin",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "package-header": {
+      "match": "\\b(package)\\s+([a-zA-Z_][a-zA-Z0-9_.]*)",
+      "captures": {
+        "1": { "name": "keyword.other.package.kotlin" },
+        "2": { "name": "entity.name.namespace.kotlin" }
+      }
+    },
+    "import-statement": {
+      "match": "\\b(import)\\s+([a-zA-Z_][a-zA-Z0-9_.*]*)(?:\\s+(as)\\s+([a-zA-Z_][a-zA-Z0-9_]*))?",
+      "captures": {
+        "1": { "name": "keyword.other.import.kotlin" },
+        "2": { "name": "entity.name.type.kotlin" },
+        "3": { "name": "keyword.control.as.kotlin" },
+        "4": { "name": "entity.name.type.alias.kotlin" }
+      }
+    },
+    "annotations": {
+      "patterns": [
+        {
+          "match": "@(?:file|field|property|get|set|receiver|param|setparam|delegate)?:?[A-Za-z_][A-Za-z0-9_.]*",
+          "name": "storage.type.annotation.kotlin"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.kotlin",
+          "begin": "\"\"\"",
+          "end": "\"\"\"(?!\")",
+          "patterns": [
+            { "include": "#string-interpolation" }
+          ]
+        },
+        {
+          "name": "string.quoted.double.kotlin",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.kotlin",
+              "match": "\\\\([tbnr'\"\\\\$]|u[0-9a-fA-F]{4})"
+            },
+            { "include": "#string-interpolation" }
+          ]
+        }
+      ]
+    },
+    "string-interpolation": {
+      "patterns": [
+        {
+          "name": "meta.template.expression.kotlin",
+          "begin": "\\$\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin.kotlin" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end.kotlin" } },
+          "patterns": [
+            { "include": "#strings" },
+            { "include": "#numbers" },
+            { "include": "#keywords" },
+            { "include": "#function-call" }
+          ]
+        },
+        {
+          "name": "variable.other.interpolated.kotlin",
+          "match": "\\$[a-zA-Z_][a-zA-Z0-9_]*"
+        }
+      ]
+    },
+    "char-literal": {
+      "name": "string.quoted.single.kotlin",
+      "match": "'([^'\\\\]|\\\\([tbnr'\"\\\\$]|u[0-9a-fA-F]{4}))'"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.kotlin",
+          "match": "\\b0[xX][0-9a-fA-F_]+[uUlL]*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.kotlin",
+          "match": "\\b0[bB][01_]+[uUlL]*\\b"
+        },
+        {
+          "name": "constant.numeric.float.kotlin",
+          "match": "\\b[0-9][0-9_]*(\\.[0-9_]+)?([eE][+-]?[0-9_]+)?[fFdD]\\b|\\b[0-9][0-9_]*\\.[0-9_]+([eE][+-]?[0-9_]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.kotlin",
+          "match": "\\b[0-9][0-9_]*[uUlL]*\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.kotlin",
+          "match": "\\b(if|else|when|for|while|do|return|break|continue|throw|try|catch|finally|in|!in|is|!is|as|as\\?|by|where)\\b"
+        },
+        {
+          "name": "storage.modifier.kotlin",
+          "match": "\\b(public|private|protected|internal|open|final|abstract|override|sealed|data|inner|enum|annotation|companion|inline|noinline|crossinline|reified|suspend|tailrec|operator|infix|external|const|lateinit|vararg|out|expect|actual|value)\\b"
+        },
+        {
+          "name": "keyword.declaration.kotlin",
+          "match": "\\b(fun|val|var|class|interface|object|typealias|constructor|init|get|set|field)\\b"
+        },
+        {
+          "name": "variable.language.kotlin",
+          "match": "\\b(this|super|it)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "name": "constant.language.kotlin",
+      "match": "\\b(true|false|null|Unit|Nothing|Any)\\b"
+    },
+    "class-declaration": {
+      "match": "\\b(class|interface|object|enum\\s+class|data\\s+class|sealed\\s+class|sealed\\s+interface|value\\s+class)\\s+([A-Z][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.kotlin" },
+        "2": { "name": "entity.name.type.class.kotlin" }
+      }
+    },
+    "function-declaration": {
+      "match": "\\b(fun)\\s+(?:<[^>]+>\\s+)?(?:[A-Za-z_][A-Za-z0-9_<>?]*\\.)?([a-zA-Z_`][a-zA-Z0-9_`]*)\\s*(?=\\()",
+      "captures": {
+        "1": { "name": "keyword.declaration.kotlin" },
+        "2": { "name": "entity.name.function.declaration.kotlin" }
+      }
+    },
+    "function-call": {
+      "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?=(?:<[^>]+>)?\\s*[({])",
+      "captures": {
+        "1": { "name": "entity.name.function.call.kotlin" }
+      }
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.kotlin",
+          "match": "\\b(Int|Long|Short|Byte|Float|Double|Boolean|Char|String|Array|List|MutableList|Set|MutableSet|Map|MutableMap|Sequence|Pair|Triple|Result|Flow|StateFlow|MutableStateFlow|SharedFlow|State|MutableState|Modifier|Color|Dp|TextUnit)\\b"
+        },
+        {
+          "name": "entity.name.type.kotlin",
+          "match": "\\b[A-Z][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "name": "keyword.operator.kotlin",
+      "match": "(\\?:|->|::|\\.\\.|===|!==|==|!=|<=|>=|&&|\\|\\||\\+\\+|--|[+\\-*/%=<>!&|])"
+    }
+  }
+}
+

@@ -1,0 +1,104 @@
+{
+  "LinearLayout": {
+    "prefix": "ll",
+    "body": [
+      "<LinearLayout",
+      "    android:layout_width=\"match_parent\"",
+      "    android:layout_height=\"wrap_content\"",
+      "    android:orientation=\"${1|vertical,horizontal|}\"",
+      "    android:padding=\"16dp\">",
+      "    $0",
+      "</LinearLayout>"
+    ],
+    "description": "Android LinearLayout"
+  },
+  "ConstraintLayout Root": {
+    "prefix": "clroot",
+    "body": [
+      "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+      "<androidx.constraintlayout.widget.ConstraintLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"",
+      "    xmlns:app=\"http://schemas.android.com/apk/res-auto\"",
+      "    xmlns:tools=\"http://schemas.android.com/tools\"",
+      "    android:layout_width=\"match_parent\"",
+      "    android:layout_height=\"match_parent\"",
+      "    android:padding=\"16dp\">",
+      "    $0",
+      "</androidx.constraintlayout.widget.ConstraintLayout>"
+    ],
+    "description": "Android ConstraintLayout root template"
+  },
+  "TextView": {
+    "prefix": "tv",
+    "body": [
+      "<TextView",
+      "    android:id=\"@+id/${1:textView}\"",
+      "    android:layout_width=\"wrap_content\"",
+      "    android:layout_height=\"wrap_content\"",
+      "    android:text=\"${2:Hello Android}\"",
+      "    android:textSize=\"${3:16sp}\" />"
+    ],
+    "description": "Android TextView"
+  },
+  "Material Button": {
+    "prefix": "btn",
+    "body": [
+      "<com.google.android.material.button.MaterialButton",
+      "    android:id=\"@+id/${1:button}\"",
+      "    android:layout_width=\"wrap_content\"",
+      "    android:layout_height=\"wrap_content\"",
+      "    android:text=\"${2:Action}\" />"
+    ],
+    "description": "MaterialButton"
+  },
+  "EditText": {
+    "prefix": "et",
+    "body": [
+      "<EditText",
+      "    android:id=\"@+id/${1:editText}\"",
+      "    android:layout_width=\"match_parent\"",
+      "    android:layout_height=\"wrap_content\"",
+      "    android:hint=\"${2:Enter text}\"",
+      "    android:inputType=\"${3|text,textEmailAddress,number,textPassword|}\" />"
+    ],
+    "description": "Android EditText"
+  },
+  "ImageView": {
+    "prefix": "iv",
+    "body": [
+      "<ImageView",
+      "    android:id=\"@+id/${1:imageView}\"",
+      "    android:layout_width=\"${2:48dp}\"",
+      "    android:layout_height=\"${3:48dp}\"",
+      "    android:contentDescription=\"${4:Image}\"",
+      "    android:src=\"@drawable/${5:ic_launcher_foreground}\" />"
+    ],
+    "description": "Android ImageView"
+  },
+  "RecyclerView": {
+    "prefix": "rv",
+    "body": [
+      "<androidx.recyclerview.widget.RecyclerView",
+      "    android:id=\"@+id/${1:recyclerView}\"",
+      "    android:layout_width=\"match_parent\"",
+      "    android:layout_height=\"0dp\"",
+      "    android:layout_weight=\"1\"",
+      "    tools:listitem=\"@layout/${2:item_row}\" />"
+    ],
+    "description": "Android RecyclerView"
+  },
+  "String Resource": {
+    "prefix": "str",
+    "body": [
+      "<string name=\"${1:key}\">${2:Value}</string>"
+    ],
+    "description": "Android string resource"
+  },
+  "Color Resource": {
+    "prefix": "clr",
+    "body": [
+      "<color name=\"${1:primary}\">#${2:6750A4}</color>"
+    ],
+    "description": "Android color resource"
+  }
+}
+

@@ -1,0 +1,621 @@
+{
+  "Composable Function": {
+    "prefix": "comp",
+    "body": [
+      "@Composable",
+      "fun ${1:MyComponent}(",
+      "    ${2:modifier: Modifier = Modifier}",
+      ") {",
+      "    $0",
+      "}"
+    ],
+    "description": "Jetpack Compose @Composable function"
+  },
+  "Compose Preview": {
+    "prefix": "prev",
+    "body": [
+      "@Preview(showBackground = true)",
+      "@Composable",
+      "private fun ${1:MyComponent}Preview() {",
+      "    ${2:MaterialTheme} {",
+      "        ${3:MyComponent()}",
+      "    }",
+      "}"
+    ],
+    "description": "Jetpack Compose @Preview function"
+  },
+  "Compose Screen + Preview": {
+    "prefix": "compscreen",
+    "body": [
+      "@Composable",
+      "fun ${1:Home}Screen(",
+      "    modifier: Modifier = Modifier",
+      ") {",
+      "    Scaffold(",
+      "        modifier = modifier.fillMaxSize(),",
+      "        topBar = {",
+      "            TopAppBar(title = { Text(\"${2:Home}\") })",
+      "        }",
+      "    ) { innerPadding ->",
+      "        Column(",
+      "            modifier = Modifier",
+      "                .fillMaxSize()",
+      "                .padding(innerPadding)",
+      "                .padding(16.dp)",
+      "        ) {",
+      "            $0",
+      "        }",
+      "    }",
+      "}",
+      "",
+      "@Preview(showBackground = true, showSystemUi = true)",
+      "@Composable",
+      "private fun ${1:Home}ScreenPreview() {",
+      "    MaterialTheme {",
+      "        ${1:Home}Screen()",
+      "    }",
+      "}"
+    ],
+    "description": "Compose Screen with Scaffold and Preview"
+  },
+  "Compose Column": {
+    "prefix": "col",
+    "body": [
+      "Column(",
+      "    modifier = Modifier${1:.fillMaxWidth().padding(16.dp)},",
+      "    verticalArrangement = Arrangement.spacedBy(${2:8.dp}),",
+      "    horizontalAlignment = Alignment.${3:Start}",
+      ") {",
+      "    $0",
+      "}"
+    ],
+    "description": "Jetpack Compose Column"
+  },
+  "Compose Row": {
+    "prefix": "row",
+    "body": [
+      "Row(",
+      "    modifier = Modifier${1:.fillMaxWidth()},",
+      "    horizontalArrangement = Arrangement.spacedBy(${2:8.dp}),",
+      "    verticalAlignment = Alignment.${3:CenterVertically}",
+      ") {",
+      "    $0",
+      "}"
+    ],
+    "description": "Jetpack Compose Row"
+  },
+  "Compose Box": {
+    "prefix": "box",
+    "body": [
+      "Box(",
+      "    modifier = Modifier${1:.fillMaxSize()},",
+      "    contentAlignment = Alignment.${2:Center}",
+      ") {",
+      "    $0",
+      "}"
+    ],
+    "description": "Jetpack Compose Box"
+  },
+  "Compose LazyColumn": {
+    "prefix": "lazycol",
+    "body": [
+      "LazyColumn(",
+      "    modifier = Modifier.fillMaxSize(),",
+      "    contentPadding = PaddingValues(16.dp),",
+      "    verticalArrangement = Arrangement.spacedBy(8.dp)",
+      ") {",
+      "    items(${1:items}, key = { it.${2:id} }) { item ->",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "Jetpack Compose LazyColumn"
+  },
+  "Compose Text": {
+    "prefix": "ctext",
+    "body": [
+      "Text(",
+      "    text = \"${1:Hello Android}\",",
+      "    style = MaterialTheme.typography.${2:bodyLarge}",
+      ")"
+    ],
+    "description": "Jetpack Compose Text"
+  },
+  "Compose Button": {
+    "prefix": "cbtn",
+    "body": [
+      "Button(onClick = { ${1:// TODO} }) {",
+      "    Text(\"${2:Click me}\")",
+      "}"
+    ],
+    "description": "Jetpack Compose Material 3 Button"
+  },
+  "Compose Card": {
+    "prefix": "ccard",
+    "body": [
+      "Card(",
+      "    modifier = Modifier.fillMaxWidth()",
+      ") {",
+      "    Column(modifier = Modifier.padding(16.dp)) {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "Jetpack Compose Material 3 Card"
+  },
+  "Compose remember mutableStateOf": {
+    "prefix": "rem",
+    "body": [
+      "var ${1:state} by remember { mutableStateOf(${2:\"\"}) }"
+    ],
+    "description": "Compose remember mutableStateOf"
+  },
+  "Compose collectAsState": {
+    "prefix": "collect",
+    "body": [
+      "val ${1:uiState} by ${2:viewModel}.uiState.collectAsState()"
+    ],
+    "description": "Collect StateFlow as Compose State"
+  },
+  "LaunchedEffect": {
+    "prefix": "leffect",
+    "body": [
+      "LaunchedEffect(${1:Unit}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "Compose LaunchedEffect"
+  },
+  "Android ViewModel with StateFlow": {
+    "prefix": "vm",
+    "body": [
+      "data class ${1:Main}UiState(",
+      "    val isLoading: Boolean = false,",
+      "    val error: String? = null",
+      ")",
+      "",
+      "class ${1:Main}ViewModel : ViewModel() {",
+      "    private val _uiState = MutableStateFlow(${1:Main}UiState())",
+      "    val uiState: StateFlow<${1:Main}UiState> = _uiState.asStateFlow()",
+      "",
+      "    fun ${2:load}() {",
+      "        viewModelScope.launch {",
+      "            _uiState.update { it.copy(isLoading = true) }",
+      "            $0",
+      "        }",
+      "    }",
+      "}"
+    ],
+    "description": "ViewModel with MutableStateFlow UI State"
+  },
+  "Hilt ViewModel": {
+    "prefix": "hiltvm",
+    "body": [
+      "@HiltViewModel",
+      "class ${1:Main}ViewModel @Inject constructor(",
+      "    private val ${2:repository}: ${3:MainRepository}",
+      ") : ViewModel() {",
+      "    $0",
+      "}"
+    ],
+    "description": "Hilt-injected ViewModel"
+  },
+  "Compose ComponentActivity": {
+    "prefix": "act",
+    "body": [
+      "class ${1:Main}Activity : ComponentActivity() {",
+      "    override fun onCreate(savedInstanceState: Bundle?) {",
+      "        super.onCreate(savedInstanceState)",
+      "        enableEdgeToEdge()",
+      "        setContent {",
+      "            MaterialTheme {",
+      "                $0",
+      "            }",
+      "        }",
+      "    }",
+      "}"
+    ],
+    "description": "Android ComponentActivity with Jetpack Compose"
+  },
+  "Room Entity": {
+    "prefix": "rooment",
+    "body": [
+      "@Entity(tableName = \"${1:items}\")",
+      "data class ${2:Item}Entity(",
+      "    @PrimaryKey(autoGenerate = true)",
+      "    val id: Long = 0,",
+      "    val ${3:name}: String",
+      ")"
+    ],
+    "description": "Room Database @Entity"
+  },
+  "Room DAO": {
+    "prefix": "roomdao",
+    "body": [
+      "@Dao",
+      "interface ${1:Item}Dao {",
+      "    @Query(\"SELECT * FROM ${2:items}\")",
+      "    fun observeAll(): Flow<List<${1:Item}Entity>>",
+      "",
+      "    @Insert(onConflict = OnConflictStrategy.REPLACE)",
+      "    suspend fun upsert(item: ${1:Item}Entity)",
+      "",
+      "    @Delete",
+      "    suspend fun delete(item: ${1:Item}Entity)",
+      "}"
+    ],
+    "description": "Room Database @Dao"
+  },
+  "Retrofit API Interface": {
+    "prefix": "retro",
+    "body": [
+      "interface ${1:Api}Service {",
+      "    @GET(\"${2:items}\")",
+      "    suspend fun get${3:Items}(): List<${4:ItemDto}>",
+      "}"
+    ],
+    "description": "Retrofit suspend API service"
+  },
+  "Coroutine Launch": {
+    "prefix": "launch",
+    "body": [
+      "viewModelScope.launch {",
+      "    $0",
+      "}"
+    ],
+    "description": "Launch coroutine in viewModelScope"
+  },
+  "JUnit Test": {
+    "prefix": "test",
+    "body": [
+      "@Test",
+      "fun `${1:given condition when action then expected}`() {",
+      "    // Arrange",
+      "    $0",
+      "    // Act",
+      "",
+      "    // Assert",
+      "}"
+    ],
+    "description": "Kotlin JUnit @Test method"
+  },
+  "Coroutine Unit Test": {
+    "prefix": "runtest",
+    "body": [
+      "@Test",
+      "fun `${1:should emit expected state}`() = runTest {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin Coroutines runTest method"
+  },
+  "Android Log.d": {
+    "prefix": "logd",
+    "body": [
+      "Log.d(\"${1:TAG}\", \"${2:message}\")"
+    ],
+    "description": "Android Log.d call"
+  },
+  "Android Log.e": {
+    "prefix": "loge",
+    "body": [
+      "Log.e(\"${1:TAG}\", \"${2:error}\", ${3:throwable})"
+    ],
+    "description": "Android Log.e call"
+  },
+  "Sealed UI State": {
+    "prefix": "sealedui",
+    "body": [
+      "sealed interface ${1:Home}UiState {",
+      "    data object Loading : ${1:Home}UiState",
+      "    data class Success(val ${2:items}: List<${3:String}>) : ${1:Home}UiState",
+      "    data class Error(val message: String) : ${1:Home}UiState",
+      "}"
+    ],
+    "description": "Sealed UI state hierarchy"
+  },
+  "Kotlin main function": {
+    "prefix": "main",
+    "body": [
+      "fun main() {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin main entry point"
+  },
+  "Kotlin function": {
+    "prefix": "fun",
+    "body": [
+      "fun ${1:functionName}(${2:params}): ${3:Unit} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin function declaration"
+  },
+  "Kotlin suspend function": {
+    "prefix": "sfun",
+    "body": [
+      "suspend fun ${1:functionName}(${2:params}): ${3:Unit} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin suspend function"
+  },
+  "Kotlin class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:ClassName}(${2:}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin class"
+  },
+  "Kotlin data class": {
+    "prefix": "dclass",
+    "body": [
+      "data class ${1:Item}(",
+      "    val ${2:id}: ${3:String},",
+      "    val ${4:name}: ${5:String}",
+      ")"
+    ],
+    "description": "Kotlin data class"
+  },
+  "Kotlin sealed class": {
+    "prefix": "sealed",
+    "body": [
+      "sealed class ${1:Result} {",
+      "    data object Loading : ${1:Result}()",
+      "    data class Success(val data: ${2:Any}) : ${1:Result}()",
+      "    data class Error(val message: String) : ${1:Result}()",
+      "}"
+    ],
+    "description": "Kotlin sealed class hierarchy"
+  },
+  "Kotlin enum class": {
+    "prefix": "enum",
+    "body": [
+      "enum class ${1:Status} {",
+      "    ${2:IDLE},",
+      "    ${3:LOADING},",
+      "    ${4:SUCCESS},",
+      "    ${5:ERROR}",
+      "}"
+    ],
+    "description": "Kotlin enum class"
+  },
+  "Kotlin interface": {
+    "prefix": "iface",
+    "body": [
+      "interface ${1:MyInterface} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin interface"
+  },
+  "Kotlin object singleton": {
+    "prefix": "obj",
+    "body": [
+      "object ${1:Singleton} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin singleton object"
+  },
+  "Kotlin companion object": {
+    "prefix": "compobj",
+    "body": [
+      "companion object {",
+      "    private const val TAG = \"${1:MainActivity}\"",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin companion object with TAG"
+  },
+  "Kotlin when expression": {
+    "prefix": "when",
+    "body": [
+      "when (${1:value}) {",
+      "    ${2:condition} -> ${3:Unit}",
+      "    else -> ${4:Unit}",
+      "}"
+    ],
+    "description": "Kotlin when expression"
+  },
+  "Kotlin try-catch": {
+    "prefix": "try",
+    "body": [
+      "try {",
+      "    $1",
+      "} catch (e: ${2:Exception}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin try-catch block"
+  },
+  "Kotlin for-in loop": {
+    "prefix": "for",
+    "body": [
+      "for (${1:item} in ${2:items}) {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin for-in loop"
+  },
+  "Kotlin by lazy": {
+    "prefix": "lazy",
+    "body": [
+      "private val ${1:value} by lazy {",
+      "    $0",
+      "}"
+    ],
+    "description": "Kotlin lazy delegated property"
+  },
+  "Kotlin Flow builder": {
+    "prefix": "flow",
+    "body": [
+      "fun ${1:observeData}(): Flow<${2:String}> = flow {",
+      "    $0",
+      "}.flowOn(Dispatchers.IO)"
+    ],
+    "description": "Kotlin Flow builder on Dispatchers.IO"
+  },
+  "Compose Light & Dark Preview": {
+    "prefix": "prevdark",
+    "body": [
+      "@Preview(name = \"Light\", showBackground = true)",
+      "@Preview(name = \"Dark\", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)",
+      "@Composable",
+      "private fun ${1:MyComponent}Preview() {",
+      "    ${2:MaterialTheme} {",
+      "        ${3:MyComponent()}",
+      "    }",
+      "}"
+    ],
+    "description": "Jetpack Compose Light & Dark Mode @Preview"
+  },
+  "Compose Scaffold": {
+    "prefix": "scaffold",
+    "body": [
+      "Scaffold(",
+      "    topBar = {",
+      "        TopAppBar(title = { Text(\"${1:Title}\") })",
+      "    },",
+      "    floatingActionButton = {",
+      "        FloatingActionButton(onClick = { $2 }) {",
+      "            Icon(Icons.Default.Add, contentDescription = \"${3:Add}\")",
+      "        }",
+      "    }",
+      ") { innerPadding ->",
+      "    Column(",
+      "        modifier = Modifier",
+      "            .fillMaxSize()",
+      "            .padding(innerPadding)",
+      "            .padding(16.dp)",
+      "    ) {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "Material 3 Scaffold with TopAppBar and FAB"
+  },
+  "Compose OutlinedTextField": {
+    "prefix": "textfield",
+    "body": [
+      "OutlinedTextField(",
+      "    value = ${1:text},",
+      "    onValueChange = { ${1:text} = it },",
+      "    label = { Text(\"${2:Label}\") },",
+      "    singleLine = true,",
+      "    modifier = Modifier.fillMaxWidth()",
+      ")"
+    ],
+    "description": "Jetpack Compose Material 3 OutlinedTextField"
+  },
+  "Compose LazyRow": {
+    "prefix": "lazyrow",
+    "body": [
+      "LazyRow(",
+      "    modifier = Modifier.fillMaxWidth(),",
+      "    contentPadding = PaddingValues(horizontal = 16.dp),",
+      "    horizontalArrangement = Arrangement.spacedBy(8.dp)",
+      ") {",
+      "    items(${1:items}, key = { it.${2:id} }) { item ->",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "Jetpack Compose LazyRow"
+  },
+  "Compose AlertDialog": {
+    "prefix": "dialog",
+    "body": [
+      "AlertDialog(",
+      "    onDismissRequest = { ${1:showDialog = false} },",
+      "    title = { Text(\"${2:Confirm}\") },",
+      "    text = { Text(\"${3:Are you sure?}\") },",
+      "    confirmButton = {",
+      "        TextButton(onClick = { $0 }) {",
+      "            Text(\"${4:OK}\")",
+      "        }",
+      "    },",
+      "    dismissButton = {",
+      "        TextButton(onClick = { ${1:showDialog = false} }) {",
+      "            Text(\"${5:Cancel}\")",
+      "        }",
+      "    }",
+      ")"
+    ],
+    "description": "Jetpack Compose Material 3 AlertDialog"
+  },
+  "Compose NavHost": {
+    "prefix": "navhost",
+    "body": [
+      "val navController = rememberNavController()",
+      "NavHost(",
+      "    navController = navController,",
+      "    startDestination = \"${1:home}\"",
+      ") {",
+      "    composable(\"${1:home}\") {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "Jetpack Compose Navigation NavHost"
+  },
+  "Compose Permission Launcher": {
+    "prefix": "perm",
+    "body": [
+      "val ${1:permissionLauncher} = rememberLauncherForActivityResult(",
+      "    contract = ActivityResultContracts.RequestPermission()",
+      ") { isGranted ->",
+      "    if (isGranted) {",
+      "        $0",
+      "    }",
+      "}"
+    ],
+    "description": "Compose rememberLauncherForActivityResult for runtime permission"
+  },
+  "Android Toast": {
+    "prefix": "toast",
+    "body": [
+      "Toast.makeText(${1:context}, \"${2:Message}\", Toast.LENGTH_SHORT).show()"
+    ],
+    "description": "Show Android Toast"
+  },
+  "Android Start Activity Intent": {
+    "prefix": "intent",
+    "body": [
+      "val intent = Intent(${1:this}, ${2:TargetActivity}::class.java).apply {",
+      "    $0",
+      "}",
+      "startActivity(intent)"
+    ],
+    "description": "Create and launch Android Activity Intent"
+  },
+  "Hilt Module": {
+    "prefix": "hiltmod",
+    "body": [
+      "@Module",
+      "@InstallIn(SingletonComponent::class)",
+      "object ${1:App}Module {",
+      "    @Provides",
+      "    @Singleton",
+      "    fun provide${2:Dependency}(): ${3:MyDependency} {",
+      "        return $0",
+      "    }",
+      "}"
+    ],
+    "description": "Hilt @Module with @Provides @Singleton"
+  },
+  "Room Database": {
+    "prefix": "roomdb",
+    "body": [
+      "@Database(entities = [${1:ItemEntity}::class], version = ${2:1}, exportSchema = false)",
+      "abstract class ${3:App}Database : RoomDatabase() {",
+      "    abstract fun ${4:item}Dao(): ${5:ItemDao}",
+      "}"
+    ],
+    "description": "Room @Database abstract class"
+  }
+}
+

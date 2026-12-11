@@ -1,0 +1,934 @@
+{
+  "name": "android-studio-kotlin-vscode",
+  "displayName": "Android Studio & Kotlin Pro for VS Code",
+  "description": "Forked & fixed Android Studio & Kotlin suite for VS Code: automatic Gradle/AndroidX classpath sync for Kotlin LSP (fixes Unresolved reference), Jetpack Compose & XML UI Preview, Gradle Build & Run, Devices/AVD Manager, Logcat, JDWP Debugger, and SDK Manager.",
+  "version": "1.0.0",
+  "publisher": "local-dev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://git.levalex01.ca/Levalex01/android-studio-sur-vscodium.git"
+  },
+  "icon": "resources/icon.png",
+  "categories": [
+    "Programming Languages",
+    "Debuggers",
+    "Snippets",
+    "Other"
+  ],
+  "keywords": [
+    "android",
+    "android studio",
+    "kotlin",
+    "jetpack compose",
+    "gradle",
+    "adb",
+    "logcat",
+    "avd",
+    "emulator",
+    "jdwp"
+  ],
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:kotlin",
+    "workspaceContains:**/build.gradle",
+    "workspaceContains:**/build.gradle.kts",
+    "workspaceContains:**/AndroidManifest.xml",
+    "onView:androidStudio.projectView",
+    "onView:androidStudio.devices",
+    "onView:androidStudio.gradle",
+    "onView:androidStudio.deviceFiles",
+    "onView:androidStudio.logcatView",
+    "onCommand:androidStudio.createProject",
+    "onCommand:androidStudio.openLogcat",
+    "onCommand:androidStudio.openPreview",
+    "onCommand:androidStudio.openSdkManager",
+    "onCommand:androidStudio.installAndroidSdk",
+    "onCommand:androidStudio.installJdk21",
+    "onDebugResolve:android-kotlin",
+    "onDebugInitialConfigurations"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "kotlin",
+        "aliases": [
+          "Kotlin",
+          "kotlin"
+        ],
+        "extensions": [
+          ".kt",
+          ".kts"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kotlin",
+        "scopeName": "source.kotlin",
+        "path": "./syntaxes/kotlin.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "kotlin",
+        "path": "./snippets/kotlin-android.json"
+      },
+      {
+        "language": "xml",
+        "path": "./snippets/xml-android.json"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "androidStudio",
+          "title": "Android Studio",
+          "icon": "resources/icons/android-sidebar.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "androidStudioPanel",
+          "title": "Android Logcat",
+          "icon": "resources/icons/android-sidebar.svg"
+        }
+      ]
+    },
+    "views": {
+      "androidStudio": [
+        {
+          "id": "androidStudio.projectView",
+          "name": "Android Project",
+          "icon": "resources/icons/android-sidebar.svg",
+          "contextualTitle": "Android Project"
+        },
+        {
+          "id": "androidStudio.devices",
+          "name": "Devices & Emulators",
+          "icon": "resources/icons/android-sidebar.svg",
+          "contextualTitle": "Devices & Emulators"
+        },
+        {
+          "id": "androidStudio.gradle",
+          "name": "Gradle & Variants",
+          "icon": "resources/icons/android-sidebar.svg",
+          "contextualTitle": "Gradle & Variants"
+        },
+        {
+          "id": "androidStudio.deviceFiles",
+          "name": "Device File Explorer",
+          "icon": "resources/icons/android-sidebar.svg",
+          "contextualTitle": "Device File Explorer"
+        }
+      ],
+      "androidStudioPanel": [
+        {
+          "type": "webview",
+          "id": "androidStudio.logcatView",
+          "name": "Logcat"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "androidStudio.projectView",
+        "contents": "No Android project detected in this workspace.\n[New Android Project](command:androidStudio.createProject)\n[Select Android SDK](command:androidStudio.selectAndroidSdk)",
+        "when": "!androidStudio.isAndroidProject"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "kotlin"
+      },
+      {
+        "language": "java"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "android-kotlin",
+        "label": "Android Kotlin (JDWP)",
+        "languages": [
+          "kotlin",
+          "java"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [],
+            "properties": {
+              "module": {
+                "type": "string",
+                "description": "Gradle module name (e.g., app). Defaults to the active module."
+              },
+              "variant": {
+                "type": "string",
+                "description": "Build variant (e.g., debug). Defaults to the active variant."
+              },
+              "deviceId": {
+                "type": "string",
+                "description": "Target ADB serial. Defaults to the selected device."
+              },
+              "packageName": {
+                "type": "string",
+                "description": "Android applicationId override."
+              },
+              "activity": {
+                "type": "string",
+                "description": "Launcher activity class name override."
+              },
+              "skipBuild": {
+                "type": "boolean",
+                "description": "Skip Gradle install before launching.",
+                "default": false
+              },
+              "jdwpPort": {
+                "type": "number",
+                "description": "Local TCP port for ADB JDWP forwarding.",
+                "default": 8700
+              }
+            }
+          },
+          "attach": {
+            "required": [],
+            "properties": {
+              "deviceId": {
+                "type": "string",
+                "description": "Target ADB serial. Defaults to the selected device."
+              },
+              "packageName": {
+                "type": "string",
+                "description": "Android package name to attach to."
+              },
+              "processId": {
+                "type": "number",
+                "description": "Explicit Android process PID to attach to."
+              },
+              "jdwpPort": {
+                "type": "number",
+                "description": "Local TCP port for ADB JDWP forwarding.",
+                "default": 8700
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "android-kotlin",
+            "request": "launch",
+            "name": "Debug Android App"
+          },
+          {
+            "type": "android-kotlin",
+            "request": "attach",
+            "name": "Attach to Android Process"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Android Kotlin: Launch & Debug",
+            "description": "Build, install, and debug the Android app via JDWP",
+            "body": {
+              "type": "android-kotlin",
+              "request": "launch",
+              "name": "Debug Android App"
+            }
+          },
+          {
+            "label": "Android Kotlin: Attach to Running Process",
+            "description": "Attach to a running debuggable Android app",
+            "body": {
+              "type": "android-kotlin",
+              "request": "attach",
+              "name": "Attach to Android Process"
+            }
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "androidStudio.runApp",
+        "title": "Run Android App",
+        "category": "Android Studio",
+        "icon": "$(play)"
+      },
+      {
+        "command": "androidStudio.debugApp",
+        "title": "Debug Android App",
+        "category": "Android Studio",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "androidStudio.attachDebugger",
+        "title": "Attach Debugger to Android Process...",
+        "category": "Android Studio",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "androidStudio.buildApp",
+        "title": "Build APK (Assemble Variant)",
+        "category": "Android Studio",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "androidStudio.cleanProject",
+        "title": "Clean Gradle Project",
+        "category": "Android Studio",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "androidStudio.syncProject",
+        "title": "Sync Android Project / Refresh",
+        "category": "Android Studio",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "androidStudio.selectModule",
+        "title": "Select Active Module",
+        "category": "Android Studio"
+      },
+      {
+        "command": "androidStudio.selectVariant",
+        "title": "Select Build Variant",
+        "category": "Android Studio"
+      },
+      {
+        "command": "androidStudio.selectDevice",
+        "title": "Select Target Device",
+        "category": "Android Studio"
+      },
+      {
+        "command": "androidStudio.runGradleTask",
+        "title": "Run Gradle Task...",
+        "category": "Android Studio",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "androidStudio.ensureGradleWrapper",
+        "title": "Download / Repair Gradle Wrapper",
+        "category": "Android Studio",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "androidStudio.selectAndroidSdk",
+        "title": "Select Android SDK / API Version...",
+        "category": "Android Studio",
+        "icon": "$(library)"
+      },
+      {
+        "command": "androidStudio.runUnitTest",
+        "title": "Run Kotlin Unit Test",
+        "category": "Android Studio",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "androidStudio.debugUnitTest",
+        "title": "Debug Kotlin Unit Test",
+        "category": "Android Studio",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "androidStudio.refreshDevices",
+        "title": "Refresh Devices & Emulators",
+        "category": "Android Studio",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "androidStudio.launchAvd",
+        "title": "Launch Emulator",
+        "category": "Android Studio",
+        "icon": "$(vm-running)"
+      },
+      {
+        "command": "androidStudio.launchAvdCold",
+        "title": "Cold Boot Emulator",
+        "category": "Android Studio",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "androidStudio.wipeAvdData",
+        "title": "Wipe Emulator Data",
+        "category": "Android Studio",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "androidStudio.stopEmulator",
+        "title": "Stop Emulator",
+        "category": "Android Studio",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "androidStudio.createAvd",
+        "title": "Create Virtual Device (AVD)...",
+        "category": "Android Studio",
+        "icon": "$(add)"
+      },
+      {
+        "command": "androidStudio.connectWifiAdb",
+        "title": "Connect ADB over Wi-Fi...",
+        "category": "Android Studio",
+        "icon": "$(radio-tower)"
+      },
+      {
+        "command": "androidStudio.pairWifiAdb",
+        "title": "Pair ADB over Wi-Fi (Android 11+)...",
+        "category": "Android Studio",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "androidStudio.restartAdb",
+        "title": "Restart ADB Server",
+        "category": "Android Studio",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "androidStudio.takeScreenshot",
+        "title": "Take Device Screenshot",
+        "category": "Android Studio",
+        "icon": "$(device-camera)"
+      },
+      {
+        "command": "androidStudio.openAdbShell",
+        "title": "Open ADB Shell",
+        "category": "Android Studio",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "androidStudio.forceStopApp",
+        "title": "Force Stop Active App",
+        "category": "Android Studio",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "androidStudio.clearAppData",
+        "title": "Clear Active App Data",
+        "category": "Android Studio",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "androidStudio.sendDeepLink",
+        "title": "Send Deep Link (URI)...",
+        "category": "Android Studio",
+        "icon": "$(link)"
+      },
+      {
+        "command": "androidStudio.toggleLayoutBounds",
+        "title": "Toggle Layout Bounds on Device",
+        "category": "Android Studio"
+      },
+      {
+        "command": "androidStudio.toggleDeviceDarkMode",
+        "title": "Toggle Dark Mode on Device",
+        "category": "Android Studio"
+      },
+      {
+        "command": "androidStudio.openLogcat",
+        "title": "Open Android Logcat",
+        "category": "Android Studio",
+        "icon": "$(output)"
+      },
+      {
+        "command": "androidStudio.openPreview",
+        "title": "Open Android UI Preview",
+        "category": "Android Studio",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "androidStudio.openSdkManager",
+        "title": "Open Android SDK Manager",
+        "category": "Android Studio",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "androidStudio.installAndroidSdk",
+        "title": "Install Android SDK Automatically...",
+        "category": "Android Studio",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "androidStudio.installJdk21",
+        "title": "Install Compatible JDK 21 (Temurin)...",
+        "category": "Android Studio",
+        "icon": "$(coffee)"
+      },
+      {
+        "command": "androidStudio.createProject",
+        "title": "New Android Kotlin Project...",
+        "category": "Android Studio",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "androidStudio.newComponent",
+        "title": "New Android / Kotlin Component...",
+        "category": "Android Studio",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "androidStudio.installKotlinLsp",
+        "title": "Install / Update Kotlin Language Server",
+        "category": "Android Studio",
+        "icon": "$(extensions)"
+      },
+      {
+        "command": "androidStudio.restartKotlinLsp",
+        "title": "Restart Kotlin Language Server",
+        "category": "Android Studio",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "androidStudio.syncKotlinLsp",
+        "title": "Sync Android Classpath for Kotlin LSP (Fix androidx / R)",
+        "category": "Android Studio",
+        "icon": "$(symbol-namespace)"
+      },
+      {
+        "command": "androidStudio.kotlinLspMenu",
+        "title": "Kotlin LSP Options...",
+        "category": "Android Studio"
+      },
+      {
+        "command": "androidStudio.refreshDeviceFiles",
+        "title": "Refresh Device Files",
+        "category": "Android Studio",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "androidStudio.pullDeviceFile",
+        "title": "Save As (Pull from Device)...",
+        "category": "Android Studio",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "androidStudio.pushDeviceFile",
+        "title": "Upload (Push to Device)...",
+        "category": "Android Studio",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "androidStudio.deleteDeviceFile",
+        "title": "Delete on Device",
+        "category": "Android Studio",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "androidStudio.mkdirDevice",
+        "title": "New Folder on Device...",
+        "category": "Android Studio",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "androidStudio.openDeviceFile",
+        "title": "Open Device File",
+        "category": "Android Studio"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "androidStudio.createProject",
+          "when": "view == androidStudio.projectView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "androidStudio.syncProject",
+          "when": "view == androidStudio.projectView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "androidStudio.newComponent",
+          "when": "view == androidStudio.projectView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "androidStudio.refreshDevices",
+          "when": "view == androidStudio.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "androidStudio.createAvd",
+          "when": "view == androidStudio.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "androidStudio.connectWifiAdb",
+          "when": "view == androidStudio.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "androidStudio.attachDebugger",
+          "when": "view == androidStudio.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "androidStudio.runApp",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@1"
+        },
+        {
+          "command": "androidStudio.debugApp",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@2"
+        },
+        {
+          "command": "androidStudio.attachDebugger",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@3"
+        },
+        {
+          "command": "androidStudio.buildApp",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@4"
+        },
+        {
+          "command": "androidStudio.selectAndroidSdk",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@5"
+        },
+        {
+          "command": "androidStudio.ensureGradleWrapper",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@6"
+        },
+        {
+          "command": "androidStudio.syncKotlinLsp",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@7"
+        },
+        {
+          "command": "androidStudio.refreshDeviceFiles",
+          "when": "view == androidStudio.deviceFiles",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "androidStudio.selectDevice",
+          "when": "view == androidStudio.devices && viewItem == deviceConnected",
+          "group": "inline@1"
+        },
+        {
+          "command": "androidStudio.takeScreenshot",
+          "when": "view == androidStudio.devices && viewItem == deviceConnected",
+          "group": "inline@2"
+        },
+        {
+          "command": "androidStudio.openAdbShell",
+          "when": "view == androidStudio.devices && viewItem == deviceConnected",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "androidStudio.sendDeepLink",
+          "when": "view == androidStudio.devices && viewItem == deviceConnected",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "androidStudio.forceStopApp",
+          "when": "view == androidStudio.devices && viewItem == deviceConnected",
+          "group": "2_app@1"
+        },
+        {
+          "command": "androidStudio.clearAppData",
+          "when": "view == androidStudio.devices && viewItem == deviceConnected",
+          "group": "2_app@2"
+        },
+        {
+          "command": "androidStudio.stopEmulator",
+          "when": "view == androidStudio.devices && viewItem == emulatorConnected",
+          "group": "inline@3"
+        },
+        {
+          "command": "androidStudio.selectDevice",
+          "when": "view == androidStudio.devices && viewItem == emulatorConnected",
+          "group": "inline@1"
+        },
+        {
+          "command": "androidStudio.takeScreenshot",
+          "when": "view == androidStudio.devices && viewItem == emulatorConnected",
+          "group": "inline@2"
+        },
+        {
+          "command": "androidStudio.launchAvd",
+          "when": "view == androidStudio.devices && viewItem == avdStopped",
+          "group": "inline@1"
+        },
+        {
+          "command": "androidStudio.launchAvdCold",
+          "when": "view == androidStudio.devices && viewItem == avdStopped",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "androidStudio.wipeAvdData",
+          "when": "view == androidStudio.devices && viewItem == avdStopped",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "androidStudio.runGradleTask",
+          "when": "view == androidStudio.gradle && viewItem == gradleTask",
+          "group": "inline@1"
+        },
+        {
+          "command": "androidStudio.pullDeviceFile",
+          "when": "view == androidStudio.deviceFiles && viewItem == deviceFile",
+          "group": "inline@1"
+        },
+        {
+          "command": "androidStudio.pushDeviceFile",
+          "when": "view == androidStudio.deviceFiles && viewItem == deviceDir",
+          "group": "inline@1"
+        },
+        {
+          "command": "androidStudio.mkdirDevice",
+          "when": "view == androidStudio.deviceFiles && viewItem == deviceDir",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "androidStudio.deleteDeviceFile",
+          "when": "view == androidStudio.deviceFiles && (viewItem == deviceFile || viewItem == deviceDir)",
+          "group": "2_danger@1"
+        },
+        {
+          "command": "androidStudio.newComponent",
+          "when": "view == androidStudio.projectView && viewItem == androidDir",
+          "group": "1_actions@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "androidStudio.openPreview",
+          "when": "resourceLangId == kotlin || resourceLangId == xml",
+          "group": "navigation"
+        },
+        {
+          "command": "androidStudio.runApp",
+          "when": "androidStudio.isAndroidProject && (resourceLangId == kotlin || resourceLangId == xml)",
+          "group": "navigation"
+        },
+        {
+          "command": "androidStudio.debugApp",
+          "when": "androidStudio.isAndroidProject && (resourceLangId == kotlin || resourceLangId == xml)",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "androidStudio.newComponent",
+          "when": "androidStudio.isAndroidProject",
+          "group": "1_modification"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "androidStudio.runApp",
+        "key": "ctrl+shift+r",
+        "mac": "cmd+shift+r",
+        "when": "androidStudio.isAndroidProject"
+      },
+      {
+        "command": "androidStudio.debugApp",
+        "key": "ctrl+shift+d",
+        "mac": "cmd+shift+d",
+        "when": "androidStudio.isAndroidProject"
+      },
+      {
+        "command": "androidStudio.openLogcat",
+        "key": "alt+6",
+        "mac": "cmd+6",
+        "when": "androidStudio.isAndroidProject"
+      },
+      {
+        "command": "androidStudio.openPreview",
+        "key": "ctrl+shift+p",
+        "mac": "cmd+alt+p",
+        "when": "resourceLangId == kotlin || resourceLangId == xml"
+      }
+    ],
+    "configuration": {
+      "title": "Android Studio for Antigravity",
+      "properties": {
+        "androidStudio.sdkPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the Android SDK directory (auto-detected from ANDROID_HOME / local.properties / OS defaults if empty)."
+        },
+        "androidStudio.jdkPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to JDK / JetBrains Runtime (JBR) home (auto-detected from JAVA_HOME or Android Studio JBR if empty)."
+        },
+        "androidStudio.gradleArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra arguments appended to Gradle invocations (e.g., --offline, --info)."
+        },
+        "androidStudio.gradle.autoDownloadWrapper": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically download missing gradle-wrapper.jar (and gradlew scripts) when opening an Android project or running Gradle tasks."
+        },
+        "androidStudio.kotlinLsp.mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "jetbrains-lsp",
+            "kls",
+            "custom",
+            "disabled"
+          ],
+          "default": "auto",
+          "description": "Kotlin Language Server mode: auto detects installed/external LSP, jetbrains-lsp uses JetBrains kotlin-lsp, kls uses fwcd kotlin-language-server, custom uses customPath, disabled turns off built-in LSP."
+        },
+        "androidStudio.kotlinLsp.customPath": {
+          "type": "string",
+          "default": "",
+          "description": "Custom path to a Kotlin LSP executable when mode is set to custom (or override)."
+        },
+        "androidStudio.kotlinLsp.autoSyncAndroidWorkspace": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically generate/refresh workspace.json with Android SDK, AAR libraries (androidx/Compose), and R.jar for JetBrains Kotlin LSP."
+        },
+        "androidStudio.kotlinLsp.jvmTarget": {
+          "type": "string",
+          "enum": [
+            "1.8",
+            "11",
+            "17",
+            "21"
+          ],
+          "default": "17",
+          "description": "JVM bytecode target passed to Kotlin Language Server (prevents INLINE_FROM_HIGHER_PLATFORM errors with AndroidX/Compose)."
+        },
+        "androidStudio.logcat.maxLines": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 200,
+          "maximum": 20000,
+          "description": "Maximum number of Logcat entries kept in the Logcat buffer."
+        },
+        "androidStudio.logcat.defaultLevel": {
+          "type": "string",
+          "enum": [
+            "V",
+            "D",
+            "I",
+            "W",
+            "E",
+            "A"
+          ],
+          "default": "V",
+          "description": "Default minimum log level in Logcat."
+        },
+        "androidStudio.preview.defaultDevice": {
+          "type": "string",
+          "enum": [
+            "pixel9",
+            "pixel9pro",
+            "pixelFold",
+            "pixelTablet",
+            "galaxyS24Ultra",
+            "galaxyS24",
+            "galaxyZFold6",
+            "galaxyA55",
+            "xiaomi14Ultra",
+            "redmiNote13Pro",
+            "iphone16ProMax",
+            "iphone16",
+            "iphoneSE"
+          ],
+          "default": "pixel9",
+          "description": "Default device frame for Android UI Preview."
+        },
+        "androidStudio.preview.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically refresh Android UI Preview when editing XML or Compose files."
+        },
+        "androidStudio.debug.jdwpPort": {
+          "type": "number",
+          "default": 8700,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Default local TCP port for ADB JDWP debugging."
+        },
+        "androidStudio.formatting.provider": {
+          "type": "string",
+          "enum": [
+            "android-studio",
+            "lsp",
+            "disabled"
+          ],
+          "default": "android-studio",
+          "description": "Kotlin code formatter: 'android-studio' uses clean 4-space Android Studio indentation (disables KLS ktfmt 8-space overrides), 'lsp' delegates formatting to the Kotlin Language Server, 'disabled' turns off formatting."
+        },
+        "androidStudio.formatting.indentSize": {
+          "type": "number",
+          "default": 4,
+          "minimum": 2,
+          "maximum": 8,
+          "description": "Number of spaces per indentation level for Kotlin formatting."
+        },
+        "androidStudio.emulator.memoryMb": {
+          "type": "number",
+          "default": 2048,
+          "minimum": 512,
+          "maximum": 16384,
+          "description": "Maximum RAM in MB allocated to launched Android Emulator VMs (default: 2048 MB = 2 GB)."
+        },
+        "androidStudio.emulator.disableSnapshots": {
+          "type": "boolean",
+          "default": true,
+          "description": "Disable Android Emulator snapshots (-no-snapshot) to keep boots clean, light, and fast."
+        },
+        "androidStudio.emulator.disableBootAnim": {
+          "type": "boolean",
+          "default": true,
+          "description": "Disable the Android boot animation (-no-boot-anim) for faster emulator startup."
+        },
+        "androidStudio.emulator.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra CLI flags passed to the Android Emulator when launching an AVD."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[kotlin]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false,
+        "editor.snippetSuggestions": "top",
+        "editor.suggestOnTriggerCharacters": true,
+        "editor.defaultFormatter": "local-dev.android-studio-kotlin-vscode"
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.config.mjs",
+    "watch": "node esbuild.config.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test out-test/test/*.test.js",
+    "package": "npm run typecheck && npm run compile && npx @vscode/vsce package --allow-missing-repository"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.95.0",
+    "@vscode/vsce": "^3.2.2",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2"
+  }
+}

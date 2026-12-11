@@ -1,0 +1,1079 @@
+import * as fs from 'fs';
+import * as https from 'https';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import {
+  ExecutableOptions,
+  LanguageClient,
+  LanguageClientOptions,
+  ServerOptions,
+} from 'vscode-languageclient/node';
+import type { GradleRunner } from '../android/gradleRunner';
+import { getExtensionConfig } from '../core/config';
+import { resolveAndroidEnvironment } from '../core/environment';
+import { isJdkIncompatibleWithKls } from '../core/jdkSelector';
+import { execTool } from '../core/processRunner';
+import { AndroidStudioState } from '../core/state';
+import { buildWindowsCmdInvocation, isWindowsBatchFile } from '../core/windowsShell';
+import { formatKotlinDocument } from '../providers/kotlinFormatter';
+import { syncAndroidLspWorkspace } from './androidLspSync';
+import { KLS_CLASSPATH_WIN_DATA_FILE } from './androidWorkspaceModel';
+
+interface ResolvedLspServer {
+  kind: 'jetbrains-lsp' | 'kls' | 'custom';
+  command: string;
+  args: string[];
+  label: string;
+}
+
+const EXTERNAL_KOTLIN_LSP_EXTENSIONS = [
+  'jetbrains.kotlin-server',
+  'jetbrains.kotlin',
+  'fwcd.kotlin',
+];
+
+export class KotlinLspManager {
+  private client: LanguageClient | undefined;
+  private activeKind: 'jetbrains-lsp' | 'kls' | 'external' | 'custom' | undefined;
+  private readonly outputChannel: vscode.OutputChannel;
+  private syncInFlight = false;
+  private autoInstallPrompted = false;
+  private autoGradleSyncedRoots = new Set<string>();
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly state: AndroidStudioState,
+    private readonly gradleRunner: GradleRunner
+  ) {
+    this.outputChannel = vscode.window.createOutputChannel('Android Kotlin LSP');
+  }
+
+  async start(): Promise<void> {
+    const cfg = getExtensionConfig();
+    if (cfg.kotlinLspMode === 'disabled') {
+      this.activeKind = undefined;
+      this.state.setLspStatus({ state: 'idle', label: 'Kotlin LSP: Disabled' });
+      return;
+    }
+
+    const klsFileName = process.platform === 'win32' ? 'kls-classpath.bat' : 'kls-classpath';
+    const syncMarkerPath = this.state.workspaceRoot
+      ? path.join(this.state.workspaceRoot, '.ag-lsp-sync.json')
+      : undefined;
+    let hasGradleSync = false;
+    if (syncMarkerPath && fs.existsSync(syncMarkerPath)) {
+      try {
+        const marker = JSON.parse(fs.readFileSync(syncMarkerPath, 'utf8')) as { mode?: string };
+        hasGradleSync = marker.mode === 'gradle';
+      } catch {
+        hasGradleSync = false;
+      }
+    }
+
+    if (
+      cfg.kotlinLspAutoSyncAndroidWorkspace &&
+      this.state.workspaceRoot &&
+      this.state.project &&
+      (!fs.existsSync(path.join(this.state.workspaceRoot, 'workspace.json')) ||
+        !fs.existsSync(path.join(this.state.workspaceRoot, klsFileName)) ||
+        (process.platform === 'win32' &&
+          !fs.existsSync(path.join(this.state.workspaceRoot, KLS_CLASSPATH_WIN_DATA_FILE))))
+    ) {
+      try {
+        await syncAndroidLspWorkspace(
+          this.state.workspaceRoot,
+          this.state.project,
+          this.state.selectedVariant || 'debug',
+          this.gradleRunner,
+          { runGradle: false, log: (m) => this.outputChannel.appendLine(m) }
+        );
+        this.state.notifyClasspathSynced();
+      } catch {
+        // Non-fatal offline workspace.json prep
+      }
+    }
+
+    if (cfg.kotlinLspMode === 'auto') {
+      const externalExt = EXTERNAL_KOTLIN_LSP_EXTENSIONS.find((id) =>
+        vscode.extensions.getExtension(id)
+      );
+      if (externalExt) {
+        this.activeKind = 'external';
+        this.state.setLspStatus({
+          state: 'external',
+          label: 'Kotlin LSP: External',
+          detail: `Managed by ${externalExt}`,
+        });
+        if (externalExt === 'fwcd.kotlin') {
+          void vscode.window
+            .showWarningMessage(
+              'External extension "fwcd.kotlin" is active and often causes "Unresolved reference" errors on Android/Compose projects. Switch to JetBrains Kotlin LSP?',
+              'Switch to JetBrains LSP',
+              'Sync Classpath'
+            )
+            .then(async (choice) => {
+              if (choice === 'Switch to JetBrains LSP') {
+                await vscode.workspace
+                  .getConfiguration('androidStudio')
+                  .update('kotlinLsp.mode', 'jetbrains-lsp', vscode.ConfigurationTarget.Global);
+                await this.restart();
+              } else if (choice === 'Sync Classpath') {
+                await this.syncAndroidWorkspace(true);
+              }
+            });
+        }
+        return;
+      }
+    }
+
+    const resolved = this.resolveServerBinary();
+    if (!resolved) {
+      this.activeKind = undefined;
+      this.state.setLspStatus({
+        state: 'missing',
+        label: 'Kotlin LSP: Not Installed',
+        detail: 'Click to install JetBrains Kotlin LSP (recommended for Android) or sync classpath',
+      });
+      if (!this.autoInstallPrompted && this.state.project) {
+        this.autoInstallPrompted = true;
+        void vscode.window
+          .showInformationMessage(
+            'Kotlin Language Server is not installed. Install JetBrains Kotlin LSP to resolve AndroidX/Compose symbols without "Unresolved reference" errors.',
+            'Install JetBrains Kotlin LSP',
+            'LSP Menu'
+          )
+          .then((choice) => {
+            if (choice === 'Install JetBrains Kotlin LSP') {
+              void this.installJetBrainsLspDirect();
+            } else if (choice === 'LSP Menu') {
+              void this.showLspMenu();
+            }
+          });
+      }
+      return;
+    }
+
+    this.activeKind = resolved.kind;
+    if (resolved.kind === 'kls' && this.state.project) {
+      this.outputChannel.appendLine(
+        '[Hint] fwcd/kotlin-language-server receives Android JARs via kls-classpath when you run "Sync Android Classpath". ' +
+          'For full K2/Compose analysis, JetBrains Kotlin LSP is recommended.'
+      );
+    }
+
+    await this.launchClient(resolved);
+
+    // If workspace.json was only created offline, schedule one full Gradle classpath sync
+    // so AndroidX (e.g. androidx.activity), Compose, and R.jar are resolved accurately.
+    if (
+      cfg.kotlinLspAutoSyncAndroidWorkspace &&
+      this.state.workspaceRoot &&
+      this.state.project &&
+      !hasGradleSync &&
+      !this.autoGradleSyncedRoots.has(this.state.workspaceRoot)
+    ) {
+      this.autoGradleSyncedRoots.add(this.state.workspaceRoot);
+      void this.syncOnDependencyChange();
+    }
+  }
+
+  async syncAndroidWorkspace(runGradle = true): Promise<void> {
+    if (!this.state.workspaceRoot || !this.state.project) {
+      vscode.window.showWarningMessage('Open an Android Gradle project first.');
+      return;
+    }
+
+    const wasRunning = Boolean(this.client);
+    if (wasRunning) {
+      await this.stop();
+    }
+
+    const result = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: runGradle
+          ? 'Syncing Android Classpath & R.jar for Kotlin LSP...'
+          : 'Refreshing offline Android workspace.json...',
+        cancellable: false,
+      },
+      async () =>
+        syncAndroidLspWorkspace(
+          this.state.workspaceRoot!,
+          this.state.project!,
+          this.state.selectedVariant || 'debug',
+          this.gradleRunner,
+          { runGradle, log: (m) => this.outputChannel.appendLine(m) }
+        )
+    );
+
+    const storageDb = path.join(this.context.globalStorageUri.fsPath, 'kls_database.db');
+    if (fs.existsSync(storageDb)) {
+      try {
+        fs.rmSync(storageDb, { force: true });
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+
+    this.state.notifyClasspathSynced();
+
+    if (wasRunning) {
+      await this.start();
+    }
+
+    if (this.activeKind === 'external') {
+      const choice = await vscode.window.showInformationMessage(
+        `Synced workspace.json (${result.jarCount} JARs, R.jar=${result.hasRJar ? 'yes' : 'no'}). Reload window if external Kotlin LSP hasn't picked it up.`,
+        'Reload Window'
+      );
+      if (choice === 'Reload Window') {
+        await vscode.commands.executeCommand('workbench.action.reloadWindow');
+      }
+    } else if (!this.activeKind) {
+      const choice = await vscode.window.showInformationMessage(
+        `Synced workspace.json (${result.jarCount} JARs, R.jar=${result.hasRJar ? 'yes' : 'no'}). Install JetBrains Kotlin LSP for full Compose/AndroidX diagnostics.`,
+        'Install Kotlin LSP'
+      );
+      if (choice === 'Install Kotlin LSP') {
+        await this.promptAndInstall();
+      }
+    } else {
+      vscode.window.showInformationMessage(
+        `Android Classpath synced (${result.jarCount} JARs, R.jar=${result.hasRJar ? 'ready' : 'build app to generate'}).`
+      );
+    }
+  }
+
+  async refreshAfterBuild(): Promise<void> {
+    if (!this.state.workspaceRoot || !this.state.project) return;
+    try {
+      const result = await syncAndroidLspWorkspace(
+        this.state.workspaceRoot,
+        this.state.project,
+        this.state.selectedVariant || 'debug',
+        this.gradleRunner,
+        { runGradle: false, log: (m) => this.outputChannel.appendLine(m) }
+      );
+      this.state.notifyClasspathSynced();
+      if (result.changed && this.client) {
+        await this.stop();
+        const storageDb = path.join(this.context.globalStorageUri.fsPath, 'kls_database.db');
+        const wsDb = path.join(this.state.workspaceRoot, 'kls_database.db');
+        for (const db of [storageDb, wsDb]) {
+          if (fs.existsSync(db)) {
+            try {
+              fs.rmSync(db, { force: true });
+            } catch {
+              // Ignore cleanup failure
+            }
+          }
+        }
+        await this.start();
+      }
+    } catch {
+      // Non-fatal post-build refresh
+    }
+  }
+
+  async syncOnDependencyChange(): Promise<void> {
+    if (!this.state.workspaceRoot || !this.state.project || this.syncInFlight) return;
+    this.syncInFlight = true;
+    try {
+      const wasRunning = Boolean(this.client);
+      if (wasRunning) {
+        await this.stop();
+      }
+
+      const result = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'New Gradle dependencies detected — syncing Kotlin LSP classpath...',
+          cancellable: false,
+        },
+        async () =>
+          syncAndroidLspWorkspace(
+            this.state.workspaceRoot!,
+            this.state.project!,
+            this.state.selectedVariant || 'debug',
+            this.gradleRunner,
+            { runGradle: true, log: (m) => this.outputChannel.appendLine(m) }
+          )
+      );
+
+      const storageDb = path.join(this.context.globalStorageUri.fsPath, 'kls_database.db');
+      if (fs.existsSync(storageDb)) {
+        try {
+          fs.rmSync(storageDb, { force: true });
+        } catch {
+          // Ignore cleanup failure
+        }
+      }
+
+      this.state.notifyClasspathSynced();
+      this.outputChannel.appendLine(
+        `[AutoSync] Classpath updated (${result.jarCount} JARs, R.jar=${result.hasRJar})`
+      );
+
+      if (wasRunning) {
+        await this.start();
+      }
+    } catch (err) {
+      this.outputChannel.appendLine(
+        `[AutoSync] Dependency sync failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      this.syncInFlight = false;
+    }
+  }
+
+  async showLspMenu(): Promise<void> {
+    const items: Array<vscode.QuickPickItem & { actionId: string }> = [
+      {
+        actionId: 'syncGradle',
+        label: '$(sync) Sync Android Classpath & R.jar (Fix androidx / R)',
+        description: 'Resolves AAR libraries (Compose, Material3, Navigation) & generates workspace.json',
+      },
+      {
+        actionId: 'restart',
+        label: '$(refresh) Restart Kotlin Language Server',
+        description: this.state.lspStatus.label,
+      },
+      {
+        actionId: 'install',
+        label: '$(cloud-download) Install / Switch Kotlin Language Server...',
+        description: 'Recommended: JetBrains official kotlin-lsp for Android & Compose',
+      },
+      {
+        actionId: 'diagnose',
+        label: '$(bug) Diagnose Kotlin LSP & Classpath',
+        description: 'Check active LSP, JDK, Android SDK, and workspace.json JARs',
+      },
+      {
+        actionId: 'output',
+        label: '$(output) Show Kotlin LSP Output',
+      },
+    ];
+
+    const picked = await vscode.window.showQuickPick(items, {
+      title: 'Kotlin Language Server (Android)',
+      placeHolder: this.state.lspStatus.detail || this.state.lspStatus.label,
+    });
+    if (!picked) return;
+
+    switch (picked.actionId) {
+      case 'syncGradle':
+        await this.syncAndroidWorkspace(true);
+        break;
+      case 'restart':
+        await this.restart();
+        break;
+      case 'install':
+        await this.promptAndInstall();
+        break;
+      case 'diagnose':
+        await this.diagnoseLspAndClasspath();
+        break;
+      case 'output':
+        this.outputChannel.show(true);
+        break;
+    }
+  }
+
+  async diagnoseLspAndClasspath(): Promise<void> {
+    const cfg = getExtensionConfig();
+    const envInfo = resolveAndroidEnvironment(this.state.workspaceRoot);
+    const root = this.state.workspaceRoot;
+    const wsJsonPath = root ? path.join(root, 'workspace.json') : undefined;
+    const markerPath = root ? path.join(root, '.ag-lsp-sync.json') : undefined;
+
+    let jarCount = 0;
+    let hasAndroidJar = false;
+    let hasKotlinStdlib = false;
+    let hasActivity = false;
+    let hasRJar = false;
+    let syncMode = 'none';
+
+    if (markerPath && fs.existsSync(markerPath)) {
+      try {
+        const m = JSON.parse(fs.readFileSync(markerPath, 'utf8')) as { mode?: string };
+        syncMode = m.mode ?? 'unknown';
+      } catch {
+        syncMode = 'invalid';
+      }
+    }
+
+    if (wsJsonPath && fs.existsSync(wsJsonPath)) {
+      try {
+        const ws = JSON.parse(fs.readFileSync(wsJsonPath, 'utf8')) as {
+          libraries?: Array<{ roots?: Array<{ path?: string }> }>;
+        };
+        const paths = (ws.libraries ?? []).flatMap((l) => (l.roots ?? []).map((r) => r.path ?? ''));
+        jarCount = paths.length;
+        hasAndroidJar = paths.some((p) => path.basename(p).toLowerCase() === 'android.jar');
+        hasKotlinStdlib = paths.some((p) => /kotlin-stdlib/i.test(p));
+        hasActivity = paths.some((p) => /androidx\.activity|activity-/i.test(p));
+        hasRJar = paths.some((p) => path.basename(p) === 'R.jar');
+      } catch {
+        // Ignore parse error
+      }
+    }
+
+    const installedExternals = EXTERNAL_KOTLIN_LSP_EXTENSIONS.filter((id) =>
+      vscode.extensions.getExtension(id)
+    );
+
+    const lines = [
+      '=== Kotlin LSP & Android Classpath Diagnostics ===',
+      `Mode setting: ${cfg.kotlinLspMode}`,
+      `Active LSP kind: ${this.activeKind ?? 'none'} (${this.state.lspStatus.label})`,
+      `External Kotlin extensions: ${installedExternals.length > 0 ? installedExternals.join(', ') : 'none'}`,
+      `JDK: ${envInfo.jdkPath ?? 'NOT FOUND'} (${envInfo.jdkVersion ?? '?'})`,
+      `Android SDK: ${envInfo.sdkPath ?? 'NOT FOUND'}`,
+      `Sync mode: ${syncMode}, workspace.json libraries: ${jarCount}`,
+      `Key JARs: android.jar=${hasAndroidJar}, kotlin-stdlib=${hasKotlinStdlib}, androidx.activity=${hasActivity}, R.jar=${hasRJar}`,
+      '==================================================',
+    ];
+    for (const line of lines) this.outputChannel.appendLine(line);
+    this.outputChannel.show(true);
+
+    const summary = `LSP: ${this.activeKind ?? 'none'} | Sync: ${syncMode} | JARs: ${jarCount} | activity=${hasActivity ? 'yes' : 'NO'} | android.jar=${hasAndroidJar ? 'yes' : 'NO'}`;
+    const action = !this.activeKind || this.activeKind === 'kls'
+      ? 'Install JetBrains LSP'
+      : 'Sync Classpath (Gradle)';
+    const picked = await vscode.window.showInformationMessage(summary, action);
+    if (picked === 'Install JetBrains LSP') {
+      await this.installJetBrainsLspDirect();
+    } else if (picked === 'Sync Classpath (Gradle)') {
+      await this.syncAndroidWorkspace(true);
+    }
+  }
+
+  async restart(): Promise<void> {
+    await this.stop();
+    await this.start();
+  }
+
+  async stop(): Promise<void> {
+    if (this.client) {
+      try {
+        await this.client.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      this.client = undefined;
+    }
+  }
+
+  dispose(): void {
+    void this.stop();
+    this.outputChannel.dispose();
+  }
+
+  private findExecutablesOnPath(exeNames: string[]): string[] {
+    const env = resolveAndroidEnvironment(this.state.workspaceRoot).env;
+    const pathKey = Object.keys(env).find((k) => /^path$/i.test(k));
+    const rawPath = (pathKey ? env[pathKey] : '') || '';
+    const sep = process.platform === 'win32' ? ';' : ':';
+    const results: string[] = [];
+    for (const dir of rawPath.split(sep).filter(Boolean)) {
+      for (const name of exeNames) {
+        results.push(path.join(dir, name));
+      }
+    }
+    return results;
+  }
+
+  private resolveServerBinary(): ResolvedLspServer | undefined {
+    const cfg = getExtensionConfig();
+
+    // 1. Custom path
+    if (cfg.kotlinLspCustomPath && fs.existsSync(cfg.kotlinLspCustomPath)) {
+      const isJetBrains = path.basename(cfg.kotlinLspCustomPath).includes('kotlin-lsp');
+      return {
+        kind: 'custom',
+        command: cfg.kotlinLspCustomPath,
+        args: isJetBrains ? ['--stdio'] : [],
+        label: path.basename(cfg.kotlinLspCustomPath),
+      };
+    }
+
+    // 2. System / Homebrew / PATH paths for JetBrains kotlin-lsp
+    if (cfg.kotlinLspMode === 'auto' || cfg.kotlinLspMode === 'jetbrains-lsp') {
+      const jbPathNames =
+        process.platform === 'win32'
+          ? ['kotlin-lsp.bat', 'kotlin-lsp.cmd', 'kotlin-lsp.exe', 'kotlin-server.bat', 'kotlin-server.cmd', 'kotlin-server.exe']
+          : ['kotlin-lsp', 'kotlin-server'];
+      const jbCandidates = [
+        ...(process.platform === 'win32'
+          ? []
+          : ['/opt/homebrew/bin/kotlin-lsp', '/usr/local/bin/kotlin-lsp']),
+        ...this.findManagedJetBrainsLsp(),
+        ...this.findExecutablesOnPath(jbPathNames),
+      ];
+      for (const candidate of jbCandidates) {
+        if (candidate && fs.existsSync(candidate)) {
+          return {
+            kind: 'jetbrains-lsp',
+            command: candidate,
+            args: ['--stdio'],
+            label: 'JetBrains Kotlin LSP',
+          };
+        }
+      }
+    }
+
+    // 3. Managed or PATH fwcd kotlin-language-server
+    if (cfg.kotlinLspMode === 'auto' || cfg.kotlinLspMode === 'kls') {
+      const klsPathNames =
+        process.platform === 'win32'
+          ? ['kotlin-language-server.bat', 'kotlin-language-server.cmd']
+          : ['kotlin-language-server'];
+      const klsCandidates = [
+        ...this.findManagedKls(),
+        ...(process.platform === 'win32'
+          ? []
+          : ['/opt/homebrew/bin/kotlin-language-server', '/usr/local/bin/kotlin-language-server']),
+        ...this.findExecutablesOnPath(klsPathNames),
+      ];
+      for (const candidate of klsCandidates) {
+        if (candidate && fs.existsSync(candidate)) {
+          return {
+            kind: 'kls',
+            command: candidate,
+            args: [],
+            label: 'Kotlin Language Server',
+          };
+        }
+      }
+    }
+
+    return undefined;
+  }
+
+  private findManagedJetBrainsLsp(): string[] {
+    const base = path.join(this.context.globalStorageUri.fsPath, 'kotlin-lsp', 'jetbrains');
+    if (!fs.existsSync(base)) return [];
+    const exeNames =
+      process.platform === 'win32'
+        ? ['kotlin-lsp.bat', 'kotlin-lsp.exe', 'kotlin-lsp.cmd', 'kotlin-server.bat', 'kotlin-server.exe', 'kotlin-server.cmd']
+        : ['kotlin-lsp.sh', 'kotlin-lsp', 'kotlin-server.sh', 'kotlin-server'];
+    const results: string[] = [];
+    const pushCandidates = (dir: string) => {
+      for (const exe of exeNames) {
+        results.push(path.join(dir, exe));
+        results.push(path.join(dir, 'bin', exe));
+      }
+    };
+    pushCandidates(base);
+    try {
+      for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          pushCandidates(path.join(base, entry.name));
+        }
+      }
+    } catch {
+      // Ignore
+    }
+    return results;
+  }
+
+  private findManagedKls(): string[] {
+    const base = path.join(this.context.globalStorageUri.fsPath, 'kotlin-lsp', 'kls');
+    const exe = process.platform === 'win32' ? 'kotlin-language-server.bat' : 'kotlin-language-server';
+    return [
+      path.join(base, 'server', 'bin', exe),
+      path.join(base, 'bin', exe),
+    ];
+  }
+
+  private async launchClient(server: ResolvedLspServer): Promise<void> {
+    const envInfo = resolveAndroidEnvironment(this.state.workspaceRoot);
+    if (
+      server.kind === 'kls' &&
+      isJdkIncompatibleWithKls(envInfo.jdkVersion, envInfo.jdkMajor)
+    ) {
+      const jdkLabel = envInfo.jdkVersion ?? `JDK ${envInfo.jdkMajor}`;
+      this.outputChannel.appendLine(
+        `[Error] Active ${jdkLabel} at "${envInfo.jdkPath}" is incompatible with fwcd/kotlin-language-server ` +
+          '(kotlin-compiler-2.1.0 JavaVersion.parse crashes on JDK 24+/4+ version segments). ' +
+          'Install JDK 21 (Temurin) or switch to JetBrains Kotlin LSP / JDK 17-21.'
+      );
+      this.state.setLspStatus({
+        state: 'error',
+        label: `Kotlin LSP: Incompatible ${jdkLabel}`,
+        detail: 'JDK 17 or 21 required — click to install JDK 21 automatically',
+      });
+      void vscode.window
+        .showWarningMessage(
+          `fwcd Kotlin Language Server cannot start on ${jdkLabel} (${envInfo.jdkPath}). Install JDK 21 (Temurin) or select JDK 17/21.`,
+          'Install JDK 21 (Automatic)',
+          'Select JDK Folder...'
+        )
+        .then((choice) => {
+          if (choice === 'Install JDK 21 (Automatic)') {
+            void vscode.commands.executeCommand('androidStudio.installJdk21');
+          } else if (choice === 'Select JDK Folder...') {
+            void vscode.commands.executeCommand('androidStudio.selectAndroidSdk');
+          }
+        });
+      return;
+    }
+
+    const cfg = getExtensionConfig();
+    const jvmTarget = cfg.kotlinLspJvmTarget || '17';
+    const indent = cfg.formattingIndentSize || 4;
+    const formattingSettings =
+      cfg.formattingProvider === 'lsp'
+        ? {
+            formatter: 'ktfmt',
+            ktfmt: {
+              style: 'kotlinlang',
+              indent,
+              continuationIndent: indent,
+              maxWidth: 120,
+              removeUnusedImports: false,
+            },
+          }
+        : {
+            formatter: 'none',
+          };
+    const klsSettings = {
+      kotlin: {
+        compiler: {
+          jvm: {
+            target: jvmTarget,
+          },
+        },
+        formatting: formattingSettings,
+      },
+    };
+
+    this.state.setLspStatus({
+      state: 'starting',
+      label: `${server.label}: Starting...`,
+    });
+
+    let launchCommand = server.command;
+    let launchArgs = server.args;
+    let launchOptions: ExecutableOptions = { env: envInfo.env };
+    if (process.platform === 'win32') {
+      if (isWindowsBatchFile(server.command)) {
+        const winCmd = buildWindowsCmdInvocation(server.command, server.args);
+        launchCommand = winCmd.command;
+        launchArgs = winCmd.args;
+        launchOptions = {
+          env: envInfo.env,
+          windowsVerbatimArguments: true,
+          windowsHide: true,
+        } as ExecutableOptions;
+      } else {
+        launchOptions = {
+          env: envInfo.env,
+          windowsHide: true,
+        } as ExecutableOptions;
+      }
+    }
+
+    const serverOptions: ServerOptions = {
+      run: {
+        command: launchCommand,
+        args: launchArgs,
+        options: launchOptions,
+      },
+      debug: {
+        command: launchCommand,
+        args: launchArgs,
+        options: launchOptions,
+      },
+    };
+
+    const clientOptions: LanguageClientOptions = {
+      documentSelector: [
+        { scheme: 'file', language: 'kotlin' },
+        { scheme: 'file', pattern: '**/*.kt' },
+        { scheme: 'file', pattern: '**/*.kts' },
+      ],
+      outputChannel: this.outputChannel,
+      initializationOptions: server.kind === 'kls' ? klsSettings : undefined,
+      middleware: {
+        provideDocumentFormattingEdits: (document, options, token, next) => {
+          const mode = getExtensionConfig().formattingProvider;
+          if (mode === 'android-studio') {
+            return formatKotlinDocument(document, options);
+          }
+          if (mode === 'disabled') {
+            return [];
+          }
+          return next(document, options, token);
+        },
+        provideDocumentRangeFormattingEdits: (document, range, options, token, next) => {
+          const mode = getExtensionConfig().formattingProvider;
+          if (mode === 'android-studio') {
+            return formatKotlinDocument(document, options);
+          }
+          if (mode === 'disabled') {
+            return [];
+          }
+          return next(document, range, options, token);
+        },
+      },
+      synchronize: {
+        fileEvents: vscode.workspace.createFileSystemWatcher('**/src/**/*.kt'),
+      },
+    };
+
+    this.client = new LanguageClient(
+      'androidStudioKotlinLsp',
+      server.label,
+      serverOptions,
+      clientOptions
+    );
+
+    try {
+      await this.client.start();
+      if (server.kind === 'kls' || server.kind === 'custom') {
+        await this.client.sendNotification('workspace/didChangeConfiguration', {
+          settings: klsSettings,
+        });
+        this.outputChannel.appendLine(
+          `[Config] Applied Kotlin LSP JVM target: ${jvmTarget}, formatting: ${cfg.formattingProvider}`
+        );
+      }
+      this.state.setLspStatus({
+        state: 'running',
+        label: `${server.label}: Ready`,
+        detail: server.command,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.outputChannel.appendLine(`Failed to start ${server.label}: ${msg}`);
+      this.state.setLspStatus({
+        state: 'error',
+        label: 'Kotlin LSP: Error',
+        detail: msg,
+      });
+    }
+  }
+
+  async promptAndInstall(): Promise<void> {
+    const installOptions = [
+      ...(process.platform === 'win32'
+        ? []
+        : [
+            {
+              id: 'jetbrains-brew',
+              label: '$(cloud-download) JetBrains Kotlin LSP (Homebrew — macOS/Linux)',
+              description: 'Runs brew install JetBrains/utils/kotlin-lsp',
+            },
+          ]),
+      {
+        id: 'jetbrains-github',
+        label: '$(github) JetBrains Kotlin LSP (Download GitHub Release)',
+        description: 'Downloads official Kotlin/kotlin-lsp archive into extension storage',
+      },
+      {
+        id: 'kls-github',
+        label: '$(package) fwcd/kotlin-language-server (Download ZIP)',
+        description: 'Lightweight community Kotlin Language Server (requires JDK)',
+      },
+      {
+        id: 'custom',
+        label: '$(folder-opened) Select Local Kotlin LSP Executable...',
+        description: 'Point to an existing kotlin-lsp or kotlin-language-server binary',
+      },
+    ];
+
+    const choice = await vscode.window.showQuickPick(installOptions, {
+      placeHolder: 'Choose how to install or configure Kotlin Language Server',
+    });
+
+    if (!choice) return;
+
+    if (choice.id === 'custom') {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        canSelectFiles: true,
+        title: 'Select Kotlin LSP Executable',
+      });
+      if (picked && picked[0]) {
+        await vscode.workspace
+          .getConfiguration('androidStudio')
+          .update('kotlinLsp.customPath', picked[0].fsPath, vscode.ConfigurationTarget.Global);
+        await this.restart();
+      }
+      return;
+    }
+
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: 'Installing Kotlin Language Server...',
+        cancellable: false,
+      },
+      async (progress) => {
+        if (choice.id === 'jetbrains-brew') {
+          progress.report({ message: 'Running brew install JetBrains/utils/kotlin-lsp...' });
+          const res = await execTool('brew', ['install', 'JetBrains/utils/kotlin-lsp'], {
+            timeoutMs: 300_000,
+          });
+          if (res.exitCode !== 0) {
+            throw new Error(res.stderr || res.stdout || 'Homebrew install failed');
+          }
+        } else if (choice.id === 'jetbrains-github') {
+          await this.downloadJetBrainsLsp(progress);
+        } else if (choice.id === 'kls-github') {
+          await this.downloadKls(progress);
+        }
+      }
+    );
+
+    await this.restart();
+    vscode.window.showInformationMessage('Kotlin Language Server is installed and running.');
+  }
+
+  async installJetBrainsLspDirect(): Promise<void> {
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Installing JetBrains Kotlin LSP...',
+          cancellable: false,
+        },
+        async (progress) => {
+          await this.downloadJetBrainsLsp(progress);
+        }
+      );
+      await this.restart();
+      vscode.window.showInformationMessage('JetBrains Kotlin LSP is installed and running.');
+    } catch (err) {
+      vscode.window.showErrorMessage(
+        `Failed to install JetBrains Kotlin LSP: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  private async downloadJetBrainsLsp(
+    progress: vscode.Progress<{ message?: string }>
+  ): Promise<void> {
+    progress.report({ message: 'Fetching latest Kotlin/kotlin-lsp release metadata...' });
+    const releaseJson = await fetchText('https://api.github.com/repos/Kotlin/kotlin-lsp/releases/latest');
+    const release = JSON.parse(releaseJson) as {
+      tag_name?: string;
+      body?: string;
+      assets?: Array<{ name: string; browser_download_url: string }>;
+    };
+    const assets = release.assets ?? [];
+    const platformHints =
+      process.platform === 'darwin'
+        ? process.arch === 'arm64'
+          ? ['mac-aarch64', 'macos-arm64', 'darwin-arm64', 'aarch64', 'arm64']
+          : ['mac-x64', 'macos-x64', 'x86_64', 'amd64']
+        : process.platform === 'win32'
+          ? process.arch === 'arm64'
+            ? ['win-aarch64', 'win-arm64', 'windows-arm64', 'aarch64.win', 'win']
+            : ['win-x64', 'windows-x64', 'win64', '.win.zip', 'win']
+          : ['linux'];
+
+    const isArchive = (name: string) =>
+      (name.endsWith('.zip') || name.endsWith('.sit') || name.endsWith('.tar.gz')) &&
+      !name.endsWith('.vsix');
+
+    let downloadUrl: string | undefined;
+    let fileName: string | undefined;
+
+    const matchedAsset =
+      assets.find((a) => {
+        const lower = a.name.toLowerCase();
+        return isArchive(lower) && platformHints.some((h) => lower.includes(h));
+      }) ?? assets.find((a) => isArchive(a.name.toLowerCase()));
+
+    if (matchedAsset) {
+      downloadUrl = matchedAsset.browser_download_url;
+      fileName = matchedAsset.name;
+    } else if (release.body) {
+      // Newer Kotlin/kotlin-lsp releases host standalone archives on download.jetbrains.com in the release body
+      const urlMatches = Array.from(
+        release.body.matchAll(/https:\/\/download\.jetbrains\.com\/[^\s)"']+\.(?:win\.zip|tar\.gz|sit|zip)/gi)
+      ).map((m) => m[0]);
+
+      const pickBodyUrl = (): string | undefined => {
+        if (process.platform === 'win32') {
+          if (process.arch === 'arm64') {
+            return urlMatches.find((u) => /aarch64\.win\.zip$/i.test(u)) ?? urlMatches.find((u) => /\.win\.zip$/i.test(u));
+          }
+          return urlMatches.find((u) => /\.win\.zip$/i.test(u) && !/aarch64/i.test(u));
+        }
+        if (process.platform === 'darwin') {
+          if (process.arch === 'arm64') {
+            return urlMatches.find((u) => /aarch64\.sit$/i.test(u)) ?? urlMatches.find((u) => /\.sit$/i.test(u));
+          }
+          return urlMatches.find((u) => /\.sit$/i.test(u) && !/aarch64/i.test(u));
+        }
+        if (process.arch === 'arm64') {
+          return urlMatches.find((u) => /aarch64\.tar\.gz$/i.test(u)) ?? urlMatches.find((u) => /\.tar\.gz$/i.test(u));
+        }
+        return urlMatches.find((u) => /\.tar\.gz$/i.test(u) && !/aarch64/i.test(u));
+      };
+
+      downloadUrl = pickBodyUrl();
+      if (downloadUrl) {
+        fileName = path.basename(downloadUrl.split('?')[0]);
+      }
+    }
+
+    if (!downloadUrl || !fileName) {
+      throw new Error('Could not find a standalone JetBrains Kotlin LSP archive (.zip/.sit/.tar.gz) for this platform.');
+    }
+
+    const destDir = path.join(this.context.globalStorageUri.fsPath, 'kotlin-lsp', 'jetbrains');
+    fs.mkdirSync(destDir, { recursive: true });
+    const archivePath = path.join(destDir, fileName);
+    progress.report({ message: `Downloading ${fileName}...` });
+    await downloadFile(downloadUrl, archivePath);
+    progress.report({ message: 'Extracting archive...' });
+    await extractArchive(archivePath, destDir);
+    fs.rmSync(archivePath, { force: true });
+    chmodRecursiveExecutables(destDir);
+  }
+
+  private async downloadKls(
+    progress: vscode.Progress<{ message?: string }>
+  ): Promise<void> {
+    const destDir = path.join(this.context.globalStorageUri.fsPath, 'kotlin-lsp', 'kls');
+    fs.mkdirSync(destDir, { recursive: true });
+    const zipPath = path.join(destDir, 'server.zip');
+    progress.report({ message: 'Downloading fwcd/kotlin-language-server...' });
+    await downloadFile(
+      'https://github.com/fwcd/kotlin-language-server/releases/latest/download/server.zip',
+      zipPath
+    );
+    progress.report({ message: 'Extracting archive...' });
+    await extractArchive(zipPath, destDir);
+    fs.rmSync(zipPath, { force: true });
+    chmodRecursiveExecutables(destDir);
+  }
+}
+
+function fetchText(url: string, redirects = 5): Promise<string> {
+  return new Promise((resolve, reject) => {
+    https
+      .get(
+        url,
+        {
+          headers: {
+            'User-Agent': 'antigravity-android-studio',
+            Accept: 'application/vnd.github+json',
+          },
+        },
+        (res) => {
+          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
+            resolve(fetchText(res.headers.location, redirects - 1));
+            return;
+          }
+          if (res.statusCode !== 200) {
+            reject(new Error(`HTTP ${res.statusCode} fetching ${url}`));
+            return;
+          }
+          let data = '';
+          res.on('data', (c) => (data += c));
+          res.on('end', () => resolve(data));
+        }
+      )
+      .on('error', reject);
+  });
+}
+
+function downloadFile(url: string, destPath: string, redirects = 5): Promise<void> {
+  return new Promise((resolve, reject) => {
+    https
+      .get(
+        url,
+        {
+          headers: { 'User-Agent': 'antigravity-android-studio' },
+        },
+        (res) => {
+          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
+            resolve(downloadFile(res.headers.location, destPath, redirects - 1));
+            return;
+          }
+          if (res.statusCode !== 200) {
+            reject(new Error(`HTTP ${res.statusCode} downloading ${url}`));
+            return;
+          }
+          const out = fs.createWriteStream(destPath);
+          res.pipe(out);
+          out.on('finish', () => {
+            out.close();
+            resolve();
+          });
+          out.on('error', reject);
+        }
+      )
+      .on('error', reject);
+  });
+}
+
+async function extractArchive(archivePath: string, destDir: string): Promise<void> {
+  if (archivePath.toLowerCase().endsWith('.tar.gz') || archivePath.toLowerCase().endsWith('.tgz')) {
+    const res = await execTool('tar', ['-xzf', archivePath, '-C', destDir], { timeoutMs: 120_000 });
+    if (res.exitCode !== 0) throw new Error(res.stderr || res.stdout || 'Failed to extract tar.gz');
+    return;
+  }
+  await extractZip(archivePath, destDir);
+}
+
+async function extractZip(zipPath: string, destDir: string): Promise<void> {
+  if (process.platform === 'win32') {
+    // Expand-Archive rejects .sit (JetBrains LSP ZIP archive), so use .NET ZipFile directly.
+    const psZip = zipPath.replace(/'/g, "''");
+    const psDest = destDir.replace(/'/g, "''");
+    const psScript = [
+      'Add-Type -AssemblyName System.IO.Compression.FileSystem',
+      `$zip = [System.IO.Compression.ZipFile]::OpenRead('${psZip}')`,
+      'try {',
+      '  foreach ($entry in $zip.Entries) {',
+      `    $dest = Join-Path '${psDest}' $entry.FullName`,
+      "    if ($entry.FullName.EndsWith('/') -or $entry.FullName.EndsWith('\\')) {",
+      '      [System.IO.Directory]::CreateDirectory($dest) | Out-Null',
+      '    } else {',
+      '      [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($dest)) | Out-Null',
+      '      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)',
+      '    }',
+      '  }',
+      '} finally {',
+      '  $zip.Dispose()',
+      '}',
+    ].join('; ');
+    const res = await execTool(
+      'powershell',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+      { timeoutMs: 120_000 }
+    );
+    if (res.exitCode !== 0) throw new Error(res.stderr || res.stdout || 'Failed to extract archive');
+  } else {
+    const res = await execTool('unzip', ['-o', zipPath, '-d', destDir], { timeoutMs: 120_000 });
+    if (res.exitCode !== 0) throw new Error(res.stderr || 'Failed to extract zip');
+  }
+}
+
+function chmodRecursiveExecutables(dir: string): void {
+  if (process.platform === 'win32') return;
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        chmodRecursiveExecutables(full);
+      } else if (
+        entry.name.endsWith('.sh') ||
+        entry.name === 'kotlin-lsp' ||
+        entry.name === 'kotlin-server' ||
+        entry.name === 'kotlin-language-server'
+      ) {
+        fs.chmodSync(full, 0o755);
+      }
+    }
+  } catch {
+    // Ignore permission errors
+  }
+}
+
