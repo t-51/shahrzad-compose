@@ -26,6 +26,7 @@ import {
 import { KotlinLspManager } from './lsp/kotlinLspManager';
 import { AndroidPreviewWebviewProvider } from './preview/previewWebviewProvider';
 import { AndroidKotlinIntelliSenseProvider } from './providers/androidCompletionProvider';
+import { AndroidColorProvider, AndroidGutterDecorator } from './providers/androidGutterAndColorProvider';
 import { KotlinAndroidCodeLensProvider } from './providers/codeLensProvider';
 import { KotlinAndroidFormattingProvider } from './providers/kotlinFormatter';
 import { StatusBarManager } from './providers/statusBarManager';
@@ -49,6 +50,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const lspManager = new KotlinLspManager(context, state, gradle);
   const intelliSenseProvider = new AndroidKotlinIntelliSenseProvider(state);
   const formattingProvider = new KotlinAndroidFormattingProvider();
+  const colorProvider = new AndroidColorProvider();
+  const gutterDecorator = new AndroidGutterDecorator(state);
   const previewProvider = new AndroidPreviewWebviewProvider(state, adb);
   const logcatProvider = new LogcatViewProvider(state, adb);
   const sdkManagerWebview = new SdkManagerWebview(state, sdkManager, {
@@ -69,6 +72,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     gradle,
     lspManager,
     previewProvider,
+    gutterDecorator,
     logcatProvider,
     statusBar,
     vscode.window.registerTreeDataProvider('androidStudio.projectView', projectTree),
@@ -96,6 +100,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.languages.registerDocumentRangeFormattingEditProvider(
       { language: 'kotlin' },
       formattingProvider
+    ),
+    vscode.languages.registerColorProvider(
+      [{ language: 'kotlin' }, { language: 'xml' }],
+      colorProvider
     ),
     vscode.debug.registerDebugConfigurationProvider(
       'android-kotlin',
