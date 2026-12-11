@@ -248,7 +248,38 @@ const NAMED_COMPOSE_COLORS: Record<string, string> = {
   Transparent: 'transparent',
 };
 
-function resolveComposeColorExpr(expr: string): string | undefined {
+const MATERIAL_COLOR_SCHEME_LIGHT: Record<string, string> = {
+  primary: '#6750A4',
+  onPrimary: '#FFFFFF',
+  primaryContainer: '#EADDFF',
+  onPrimaryContainer: '#21005D',
+  secondary: '#625B71',
+  onSecondary: '#FFFFFF',
+  secondaryContainer: '#E8DEF8',
+  tertiary: '#7D5260',
+  background: '#FEF7FF',
+  onBackground: '#1D1B20',
+  surface: '#FEF7FF',
+  onSurface: '#1D1B20',
+  surfaceVariant: '#E7E0EC',
+  onSurfaceVariant: '#49454F',
+  error: '#B3261E',
+  onError: '#FFFFFF',
+  outline: '#79747E',
+};
+
+function extractColorVariables(sources: string[]): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const src of sources) {
+    for (const m of src.matchAll(/\b(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*Color\s*)?=\s*(Color\([^)]*\)|Color\.[A-Za-z]+)/g)) {
+      const resolved = resolveComposeColorExpr(m[2], vars);
+      if (resolved) vars[m[1]] = resolved;
+    }
+  }
+  return vars;
+}
+
+function resolveComposeColorExpr(expr: string, colorVars: Record<string, string> = {}): string | undefined {
   const hexM = expr.match(/Color\(\s*0x([0-9A-Fa-f]{6,8})\s*\)/);
   if (hexM) {
     const hex = hexM[1];
@@ -267,6 +298,11 @@ function resolveComposeColorExpr(expr: string): string | undefined {
     return NAMED_COMPOSE_COLORS[namedM[1]];
   }
 
+  const schemeM = expr.match(/\bMaterialTheme\.colorScheme\.([A-Za-z]+)\b/);
+  if (schemeM && MATERIAL_COLOR_SCHEME_LIGHT[schemeM[1]]) {
+    return MATERIAL_COLOR_SCHEME_LIGHT[schemeM[1]];
+  }
+
   const rgbIntM = expr.match(/Color\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?\s*\)/);
   if (rgbIntM) {
     const r = Number(rgbIntM[1]);
@@ -276,10 +312,19 @@ function resolveComposeColorExpr(expr: string): string | undefined {
     return `rgba(${r},${g},${b},${a.toFixed(2)})`;
   }
 
+  const identM = expr.trim().match(/^(?:[a-z]+\s*=\s*)?([A-Za-z_][A-Za-z0-9_]*)$/);
+  if (identM && colorVars[identM[1]]) {
+    return colorVars[identM[1]];
+  }
+
   return undefined;
 }
 
-function parseModifierAttrs(argsStr: string, callee = ''): Record<string, string> {
+function parseModifierAttrs(
+  argsStr: string,
+  callee = '',
+  colorVars: Record<string, string> = {}
+): Record<string, string> {
   const attrs: Record<string, string> = {};
   if (/fillMaxSize/.test(argsStr)) {
     attrs.layout_width = 'match_parent';
@@ -313,19 +358,19 @@ function parseModifierAttrs(argsStr: string, callee = ''): Record<string, string
 
   const bgDotMatch = argsStr.match(/\.background\(\s*(Color\([^)]*\)|[^,)]+)/);
   if (bgDotMatch) {
-    const c = resolveComposeColorExpr(bgDotMatch[1]);
+    const c = resolveComposeColorExpr(bgDotMatch[1], colorVars);
     if (c) attrs.background = c;
   }
 
   const containerColorMatch = argsStr.match(/\bcontainerColor\s*=\s*(Color\([^)]*\)|[^,)]+)/);
   if (containerColorMatch) {
-    const c = resolveComposeColorExpr(containerColorMatch[1]);
+    const c = resolveComposeColorExpr(containerColorMatch[1], colorVars);
     if (c) attrs.background = c;
   }
 
   const contentColorMatch = argsStr.match(/\bcontentColor\s*=\s*(Color\([^)]*\)|[^,)]+)/);
   if (contentColorMatch) {
-    const c = resolveComposeColorExpr(contentColorMatch[1]);
+    const c = resolveComposeColorExpr(contentColorMatch[1], colorVars);
     if (c) attrs.textColor = c;
   }
 
@@ -346,7 +391,7 @@ function parseModifierAttrs(argsStr: string, callee = ''): Record<string, string
 
   const colorMatch = argsStr.match(/\b(?:color|tint)\s*=\s*(Color\([^)]*\)|[^,)]+)/);
   if (colorMatch) {
-    const c = resolveComposeColorExpr(colorMatch[1]);
+    const c = resolveComposeColorExpr(colorMatch[1], colorVars);
     if (c) {
       if (callee === 'Surface' || callee === 'Card' || callee === 'ElevatedCard' || callee === 'OutlinedCard') {
         attrs.background = c;
@@ -366,8 +411,13 @@ function parseModifierAttrs(argsStr: string, callee = ''): Record<string, string
       const rcsPct = argsStr.match(/RoundedCornerShape\(\s*(\d+)\s*\)/);
       if (rcsPct) {
         attrs.borderRadius = `${rcsPct[1]}%`;
-      } else if (/RectangleShape/.test(argsStr)) {
-        attrs.borderRadius = '0px';
+      } else {
+        const rcsAnyDp = argsStr.match(/(?:RoundedCornerShape|CutCornerShape)\([^)]*?(\d+)\.dp/);
+        if (rcsAnyDp) {
+          attrs.borderRadius = `${rcsAnyDp[1]}px`;
+        } else if (/RectangleShape/.test(argsStr)) {
+          attrs.borderRadius = '0px';
+        }
       }
     }
   }
@@ -375,7 +425,7 @@ function parseModifierAttrs(argsStr: string, callee = ''): Record<string, string
   const borderMatch = argsStr.match(/\.border\(\s*(\d+)\.dp\s*,\s*(Color\([^)]*\)|[^,)]+)/);
   if (borderMatch) {
     attrs.borderWidth = `${borderMatch[1]}px`;
-    const bc = resolveComposeColorExpr(borderMatch[2]);
+    const bc = resolveComposeColorExpr(borderMatch[2], colorVars);
     if (bc) attrs.borderColor = bc;
   }
 
@@ -470,7 +520,8 @@ function parseComposeBlock(
   blockOffset: number,
   composables: Map<string, ComposableFn>,
   visited: Set<string>,
-  env: Record<string, string> = {}
+  env: Record<string, string> = {},
+  colorVars: Record<string, string> = {}
 ): PreviewNode[] {
   const nodes: PreviewNode[] = [];
   let i = 0;
@@ -534,19 +585,19 @@ function parseComposeBlock(
     }
 
     if (callee === 'MaterialTheme' || callee === 'Scaffold') {
-      const innerNodes = parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env);
+      const innerNodes = parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env, colorVars);
       if (callee === 'Scaffold') {
         const topBarBody = extractBalancedNamedLambda(argsStr, 'topBar');
         const bottomBarBody = extractBalancedNamedLambda(argsStr, 'bottomBar');
         const fabBody = extractBalancedNamedLambda(argsStr, 'floatingActionButton');
         const topNodes = topBarBody
-          ? parseComposeBlock(topBarBody, fullSource, callAbsOffset, composables, visited, env)
+          ? parseComposeBlock(topBarBody, fullSource, callAbsOffset, composables, visited, env, colorVars)
           : [];
         const bottomNodes = bottomBarBody
-          ? parseComposeBlock(bottomBarBody, fullSource, callAbsOffset, composables, visited, env)
+          ? parseComposeBlock(bottomBarBody, fullSource, callAbsOffset, composables, visited, env, colorVars)
           : [];
         const fabNodes = fabBody
-          ? parseComposeBlock(fabBody, fullSource, callAbsOffset, composables, visited, env)
+          ? parseComposeBlock(fabBody, fullSource, callAbsOffset, composables, visited, env, colorVars)
           : [];
         nodes.push({
           kind: 'LinearLayout',
@@ -562,7 +613,7 @@ function parseComposeBlock(
     }
 
     if (KNOWN_COMPOSE_PRIMITIVES.has(callee)) {
-      const attrs = parseModifierAttrs(argsStr, callee);
+      const attrs = parseModifierAttrs(argsStr, callee, colorVars);
       if (callee === 'Column' || callee === 'LazyColumn') attrs.orientation = 'vertical';
       if (callee === 'Row' || callee === 'LazyRow' || callee === 'NavigationBar') {
         attrs.orientation = 'horizontal';
@@ -585,7 +636,7 @@ function parseComposeBlock(
         argsStr.match(/\blabel\s*=\s*\{\s*Text\(\s*"([^"]*)"/)?.[1];
 
       const children = lambdaBody
-        ? parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env)
+        ? parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env, colorVars)
         : [];
 
       if (callee === 'Icon' || callee === 'Image') {
@@ -630,13 +681,14 @@ function parseComposeBlock(
         helper.bodyStartIndex,
         composables,
         nextVisited,
-        nextEnv
+        nextEnv,
+        colorVars
       );
       if (expanded.length > 0) {
         nodes.push(...expanded);
       } else if (lambdaBody) {
         nodes.push(
-          ...parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env)
+          ...parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env, colorVars)
         );
       }
       i = cursor;
@@ -646,7 +698,7 @@ function parseComposeBlock(
     // Unknown wrapper composable with trailing lambda (e.g., TestTheme { ... }, AnimatedVisibility { ... })
     if (lambdaBody) {
       nodes.push(
-        ...parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env)
+        ...parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env, colorVars)
       );
     }
 
@@ -682,6 +734,7 @@ export function parseComposePreviews(
     allComposables.set(k, v);
   }
 
+  const colorVars = extractColorVariables([...extraSources, kotlinSource]);
   const previews: ComposePreviewDefinition[] = [];
 
   for (const fn of localComposables.values()) {
@@ -701,7 +754,8 @@ export function parseComposePreviews(
       fn.bodyStartIndex,
       allComposables,
       new Set([fn.name]),
-      buildParamEnv(fn.params, '', {})
+      buildParamEnv(fn.params, '', {}),
+      colorVars
     );
 
     const root: PreviewNode | undefined =
@@ -744,7 +798,9 @@ export function parseComposePreviews(
         kotlinSource,
         braceIdx + 1,
         allComposables,
-        new Set()
+        new Set(),
+        {},
+        colorVars
       );
       if (children.length > 0) {
         const root: PreviewNode =
