@@ -233,7 +233,53 @@ function extractComposables(source: string): Map<string, ComposableFn> {
   return map;
 }
 
-function parseModifierAttrs(argsStr: string): Record<string, string> {
+const NAMED_COMPOSE_COLORS: Record<string, string> = {
+  Black: '#000000',
+  DarkGray: '#444444',
+  Gray: '#888888',
+  LightGray: '#CCCCCC',
+  White: '#FFFFFF',
+  Red: '#F44336',
+  Green: '#4CAF50',
+  Blue: '#2196F3',
+  Yellow: '#FFEB3B',
+  Cyan: '#00BCD4',
+  Magenta: '#E91E63',
+  Transparent: 'transparent',
+};
+
+function resolveComposeColorExpr(expr: string): string | undefined {
+  const hexM = expr.match(/Color\(\s*0x([0-9A-Fa-f]{6,8})\s*\)/);
+  if (hexM) {
+    const hex = hexM[1];
+    if (hex.length === 8) {
+      const a = parseInt(hex.slice(0, 2), 16) / 255;
+      const r = parseInt(hex.slice(2, 4), 16);
+      const g = parseInt(hex.slice(4, 6), 16);
+      const b = parseInt(hex.slice(6, 8), 16);
+      return a >= 0.99 ? `#${hex.slice(2)}` : `rgba(${r},${g},${b},${a.toFixed(2)})`;
+    }
+    return `#${hex}`;
+  }
+
+  const namedM = expr.match(/\bColor\.([A-Za-z]+)\b/);
+  if (namedM && NAMED_COMPOSE_COLORS[namedM[1]]) {
+    return NAMED_COMPOSE_COLORS[namedM[1]];
+  }
+
+  const rgbIntM = expr.match(/Color\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?\s*\)/);
+  if (rgbIntM) {
+    const r = Number(rgbIntM[1]);
+    const g = Number(rgbIntM[2]);
+    const b = Number(rgbIntM[3]);
+    const a = rgbIntM[4] !== undefined ? Number(rgbIntM[4]) / 255 : 1;
+    return `rgba(${r},${g},${b},${a.toFixed(2)})`;
+  }
+
+  return undefined;
+}
+
+function parseModifierAttrs(argsStr: string, callee = ''): Record<string, string> {
   const attrs: Record<string, string> = {};
   if (/fillMaxSize/.test(argsStr)) {
     attrs.layout_width = 'match_parent';
@@ -265,10 +311,22 @@ function parseModifierAttrs(argsStr: string): Record<string, string> {
   const widthMatch = argsStr.match(/\.width\(\s*(\d+)\.dp\s*\)/);
   if (widthMatch) attrs.layout_width = `${widthMatch[1]}dp`;
 
-  const bgMatch = argsStr.match(/\.background\(\s*Color\((0x[0-9A-Fa-f]+)\)/);
-  if (bgMatch) {
-    const hex = bgMatch[1].replace(/^0x/i, '');
-    attrs.background = `#${hex.length === 8 ? hex.slice(2) : hex}`;
+  const bgDotMatch = argsStr.match(/\.background\(\s*(Color\([^)]*\)|[^,)]+)/);
+  if (bgDotMatch) {
+    const c = resolveComposeColorExpr(bgDotMatch[1]);
+    if (c) attrs.background = c;
+  }
+
+  const containerColorMatch = argsStr.match(/\bcontainerColor\s*=\s*(Color\([^)]*\)|[^,)]+)/);
+  if (containerColorMatch) {
+    const c = resolveComposeColorExpr(containerColorMatch[1]);
+    if (c) attrs.background = c;
+  }
+
+  const contentColorMatch = argsStr.match(/\bcontentColor\s*=\s*(Color\([^)]*\)|[^,)]+)/);
+  if (contentColorMatch) {
+    const c = resolveComposeColorExpr(contentColorMatch[1]);
+    if (c) attrs.textColor = c;
   }
 
   const fontSizeMatch = argsStr.match(/\bfontSize\s*=\s*(\d+)\.sp/);
@@ -286,10 +344,39 @@ function parseModifierAttrs(argsStr: string): Record<string, string> {
     attrs.textSize = '12sp';
   }
 
-  const colorMatch = argsStr.match(/\bcolor\s*=\s*Color\((0x[0-9A-Fa-f]+)\)/);
+  const colorMatch = argsStr.match(/\b(?:color|tint)\s*=\s*(Color\([^)]*\)|[^,)]+)/);
   if (colorMatch) {
-    const hex = colorMatch[1].replace(/^0x/i, '');
-    attrs.textColor = `#${hex.length === 8 ? hex.slice(2) : hex}`;
+    const c = resolveComposeColorExpr(colorMatch[1]);
+    if (c) {
+      if (callee === 'Surface' || callee === 'Card' || callee === 'ElevatedCard' || callee === 'OutlinedCard') {
+        attrs.background = c;
+      } else {
+        attrs.textColor = c;
+      }
+    }
+  }
+
+  if (/CircleShape/.test(argsStr)) {
+    attrs.borderRadius = '9999px';
+  } else {
+    const rcsDp = argsStr.match(/RoundedCornerShape\(\s*(\d+)\.dp\s*\)/);
+    if (rcsDp) {
+      attrs.borderRadius = `${rcsDp[1]}px`;
+    } else {
+      const rcsPct = argsStr.match(/RoundedCornerShape\(\s*(\d+)\s*\)/);
+      if (rcsPct) {
+        attrs.borderRadius = `${rcsPct[1]}%`;
+      } else if (/RectangleShape/.test(argsStr)) {
+        attrs.borderRadius = '0px';
+      }
+    }
+  }
+
+  const borderMatch = argsStr.match(/\.border\(\s*(\d+)\.dp\s*,\s*(Color\([^)]*\)|[^,)]+)/);
+  if (borderMatch) {
+    attrs.borderWidth = `${borderMatch[1]}px`;
+    const bc = resolveComposeColorExpr(borderMatch[2]);
+    if (bc) attrs.borderColor = bc;
   }
 
   return attrs;
@@ -475,7 +562,7 @@ function parseComposeBlock(
     }
 
     if (KNOWN_COMPOSE_PRIMITIVES.has(callee)) {
-      const attrs = parseModifierAttrs(argsStr);
+      const attrs = parseModifierAttrs(argsStr, callee);
       if (callee === 'Column' || callee === 'LazyColumn') attrs.orientation = 'vertical';
       if (callee === 'Row' || callee === 'LazyRow' || callee === 'NavigationBar') {
         attrs.orientation = 'horizontal';
@@ -500,6 +587,13 @@ function parseComposeBlock(
       const children = lambdaBody
         ? parseComposeBlock(lambdaBody, fullSource, lambdaOffset, composables, visited, env)
         : [];
+
+      if (callee === 'Icon' || callee === 'Image') {
+        const iconName = argsStr.match(/\bIcons\.(?:Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.([A-Za-z0-9_]+)/)?.[1];
+        const drawableName = argsStr.match(/\bR\.(?:drawable|mipmap)\.([A-Za-z0-9_]+)/)?.[1];
+        if (iconName) attrs.iconLabel = iconName;
+        else if (drawableName) attrs.src = `@drawable/${drawableName}`;
+      }
 
       if (callee === 'TopAppBar' || callee === 'CenterAlignedTopAppBar') {
         const titleStr = argsStr.match(/title\s*=\s*\{\s*Text\(\s*"([^"]*)"/)?.[1];

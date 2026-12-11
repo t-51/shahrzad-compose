@@ -75,10 +75,12 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       }),
       vscode.workspace.onDidChangeTextDocument((ev) => {
         if (!this.panel || this.streaming || !getExtensionConfig().previewAutoRefresh) return;
-        if (this.activeDocumentUri?.toString() === ev.document.uri.toString()) {
+        const isActive = this.activeDocumentUri?.toString() === ev.document.uri.toString();
+        const isProjectResource = ev.document.languageId === 'kotlin' || ev.document.languageId === 'xml';
+        if (isActive || isProjectResource) {
           if (this.refreshTimer) clearTimeout(this.refreshTimer);
           this.refreshTimer = setTimeout(() => {
-            this.renderFromDocument(ev.document);
+            void this.refreshCurrent();
           }, 250);
         }
       })
@@ -849,11 +851,18 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       styles.push(`padding-top: ${cssVal(node.attrs.paddingVertical)}`);
       styles.push(`padding-bottom: ${cssVal(node.attrs.paddingVertical)}`);
     }
-    if (node.attrs.background && /^#[0-9a-fA-F]{3,8}$/.test(node.attrs.background)) {
+    if (node.attrs.background && (/^#[0-9a-fA-F]{3,8}$/.test(node.attrs.background) || /^rgba?\(/.test(node.attrs.background) || node.attrs.background === 'transparent')) {
       styles.push(`background: ${node.attrs.background}`);
     }
-    if (node.attrs.textColor && /^#[0-9a-fA-F]{3,8}$/.test(node.attrs.textColor)) {
+    if (node.attrs.textColor && (/^#[0-9a-fA-F]{3,8}$/.test(node.attrs.textColor) || /^rgba?\(/.test(node.attrs.textColor))) {
       styles.push(`color: ${node.attrs.textColor}`);
+    }
+    if (node.attrs.borderRadius) {
+      styles.push(`border-radius: ${node.attrs.borderRadius}`);
+      styles.push('overflow: hidden');
+    }
+    if (node.attrs.borderWidth) {
+      styles.push(`border: ${node.attrs.borderWidth} solid ${node.attrs.borderColor || 'currentColor'}`);
     }
     if (node.attrs.textSize) {
       styles.push(`font-size: ${cssVal(node.attrs.textSize)}`);
@@ -871,7 +880,11 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     if (node.kind === 'EditText') {
       inner = escapeHtml(node.text || node.hint || 'Input');
     } else if (node.kind === 'ImageView') {
-      inner = node.attrs.src ? escapeHtml(node.attrs.src.replace('@drawable/', '')) : 'Image';
+      inner = node.attrs.iconLabel
+        ? `★ ${escapeHtml(node.attrs.iconLabel)}`
+        : node.attrs.src
+          ? escapeHtml(node.attrs.src.replace('@drawable/', ''))
+          : 'Image';
     } else if (node.kind === 'Switch' || node.kind === 'CheckBox') {
       const box = node.kind === 'Switch' ? '[●]' : '[✓]';
       inner = `${box} ${escapeHtml(node.text || node.kind)}`;
