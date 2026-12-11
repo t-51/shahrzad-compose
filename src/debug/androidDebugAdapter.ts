@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { AdbService } from '../android/adbService';
-import { GradleRunner } from '../android/gradleRunner';
+import { extractGradleFailureSummary, GradleRunner } from '../android/gradleRunner';
 import { getExtensionConfig } from '../core/config';
 import { AndroidStudioState } from '../core/state';
 import {
@@ -321,7 +321,9 @@ class AndroidJdwpDebugAdapter implements vscode.DebugAdapter {
       this.logConsole(`Building & installing ${mod.gradlePath} (${variant})...\n`);
       const res = await this.gradle.installVariant(workspaceRoot, mod.gradlePath, variant, deviceId);
       if (!res.success) {
-        throw new Error('Gradle install failed. Check the Android Gradle output.');
+        this.gradle.showOutput();
+        const reason = extractGradleFailureSummary(res.output);
+        throw new Error(`Gradle install failed: ${reason}`);
       }
     }
 

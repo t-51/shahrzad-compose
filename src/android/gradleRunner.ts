@@ -17,6 +17,20 @@ function capitalize(str: string): string {
   return str.length === 0 ? str : str[0].toUpperCase() + str.slice(1);
 }
 
+export function extractGradleFailureSummary(output: string): string {
+  const lines = output.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const whatIdx = lines.findIndex((l) => l.startsWith('* What went wrong:'));
+  if (whatIdx >= 0) {
+    const snippet = lines.slice(whatIdx + 1, whatIdx + 4).join(' | ');
+    if (snippet) return snippet;
+  }
+  const errLine = lines.find((l) =>
+    /INSTALL_FAILED_|Execution failed for task|Could not|SDK location not found|JAVA_HOME|Unsupported class file major version/i.test(l)
+  );
+  if (errLine) return errLine;
+  return lines.slice(-3).join(' | ') || 'Unknown Gradle error';
+}
+
 export class GradleRunner {
   private readonly outputChannel: vscode.OutputChannel;
   private readonly diagnostics: vscode.DiagnosticCollection;

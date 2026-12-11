@@ -9,7 +9,7 @@ import {
   insertGradleDependency,
   KnownAndroidDependency,
 } from './android/dependencyResolver';
-import { GradleRunner } from './android/gradleRunner';
+import { extractGradleFailureSummary, GradleRunner } from './android/gradleRunner';
 import { checkGradleWrapperStatus, ensureGradleWrapper } from './android/gradleWrapper';
 import { parseAndroidProject } from './android/projectParser';
 import { installManagedJdk21 } from './android/sdkInstaller';
@@ -322,7 +322,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             token
           );
           if (!res.success) {
-            vscode.window.showErrorMessage('Gradle install failed. Check Android Gradle output.');
+            gradle.showOutput();
+            vscode.window.showErrorMessage(`Gradle install failed: ${extractGradleFailureSummary(res.output)}`);
             return;
           }
           const pkg = mod.applicationId || mod.namespace;
