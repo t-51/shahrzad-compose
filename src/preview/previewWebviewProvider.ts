@@ -851,6 +851,18 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       styles.push(`padding-top: ${cssVal(node.attrs.paddingVertical)}`);
       styles.push(`padding-bottom: ${cssVal(node.attrs.paddingVertical)}`);
     }
+    if (node.attrs.paddingLeft) styles.push(`padding-left: ${cssVal(node.attrs.paddingLeft)}`);
+    if (node.attrs.paddingRight) styles.push(`padding-right: ${cssVal(node.attrs.paddingRight)}`);
+    if (node.attrs.paddingTop) styles.push(`padding-top: ${cssVal(node.attrs.paddingTop)}`);
+    if (node.attrs.paddingBottom) styles.push(`padding-bottom: ${cssVal(node.attrs.paddingBottom)}`);
+    if (node.attrs.justifyContent) styles.push(`justify-content: ${node.attrs.justifyContent}`);
+    if (node.attrs.alignItems) styles.push(`align-items: ${node.attrs.alignItems}`);
+    if (node.attrs.alignSelf) styles.push(`align-self: ${node.attrs.alignSelf}`);
+    if (node.attrs.gap) styles.push(`gap: ${node.attrs.gap}`);
+    if (node.attrs.flexWeight) styles.push(`flex: ${node.attrs.flexWeight}`);
+    if (node.attrs.offsetX || node.attrs.offsetY) {
+      styles.push(`transform: translate(${node.attrs.offsetX || '0px'}, ${node.attrs.offsetY || '0px'})`);
+    }
     if (node.attrs.background && (/^#[0-9a-fA-F]{3,8}$/.test(node.attrs.background) || /^rgba?\(/.test(node.attrs.background) || node.attrs.background === 'transparent')) {
       styles.push(`background: ${node.attrs.background}`);
     }
@@ -867,11 +879,18 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     if (node.attrs.textSize) {
       styles.push(`font-size: ${cssVal(node.attrs.textSize)}`);
     }
-    if (node.attrs.layout_width === 'match_parent') styles.push('width: 100%');
+    if (node.attrs.fontWeight) styles.push(`font-weight: ${node.attrs.fontWeight}`);
+    if (node.attrs.fontStyle) styles.push(`font-style: ${node.attrs.fontStyle}`);
+    if (node.attrs.textAlign) styles.push(`text-align: ${node.attrs.textAlign}`);
+    if (node.attrs.widthPercent) styles.push(`width: ${node.attrs.widthPercent}`);
+    else if (node.attrs.layout_width === 'match_parent') styles.push('width: 100%');
     else if (node.attrs.layout_width?.endsWith('dp')) styles.push(`width: ${cssVal(node.attrs.layout_width)}`);
 
-    if (node.attrs.layout_height === 'match_parent') styles.push('flex: 1');
+    if (node.attrs.heightPercent) styles.push(`height: ${node.attrs.heightPercent}`);
+    else if (node.attrs.layout_height === 'match_parent') styles.push('flex: 1');
     else if (node.attrs.layout_height?.endsWith('dp')) styles.push(`height: ${cssVal(node.attrs.layout_height)}`);
+
+    if (node.attrs.isSpacer === 'true') styles.push('flex-shrink: 0');
 
     const styleAttr = styles.length > 0 ? ` style="${escapeHtml(styles.join('; '))}"` : '';
     const childrenHtml = node.children.map((c) => this.renderNode(c)).join('');

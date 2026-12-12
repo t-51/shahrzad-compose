@@ -336,25 +336,124 @@ function parseModifierAttrs(
   if (/fillMaxHeight/.test(argsStr)) {
     attrs.layout_height = 'match_parent';
   }
-  const padAll = argsStr.match(/\.padding\(\s*(\d+)\.dp\s*\)/);
+  const padAll = argsStr.match(/\.padding\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/);
   if (padAll) attrs.padding = `${padAll[1]}dp`;
 
-  const padH = argsStr.match(/\.padding\([^)]*horizontal\s*=\s*(\d+)\.dp/);
+  const padH = argsStr.match(/\.padding\([^)]*horizontal\s*=\s*(\d+(?:\.\d+)?)\.dp/);
   if (padH) attrs.paddingHorizontal = `${padH[1]}dp`;
 
-  const padV = argsStr.match(/\.padding\([^)]*vertical\s*=\s*(\d+)\.dp/);
+  const padV = argsStr.match(/\.padding\([^)]*vertical\s*=\s*(\d+(?:\.\d+)?)\.dp/);
   if (padV) attrs.paddingVertical = `${padV[1]}dp`;
 
-  const sizeMatch = argsStr.match(/\.size\(\s*(\d+)\.dp\s*\)/);
-  if (sizeMatch) {
-    attrs.layout_width = `${sizeMatch[1]}dp`;
-    attrs.layout_height = `${sizeMatch[1]}dp`;
+  const padStart = argsStr.match(/\.padding\([^)]*(?:start|left)\s*=\s*(\d+(?:\.\d+)?)\.dp/);
+  if (padStart) attrs.paddingLeft = `${padStart[1]}dp`;
+  const padEnd = argsStr.match(/\.padding\([^)]*(?:end|right)\s*=\s*(\d+(?:\.\d+)?)\.dp/);
+  if (padEnd) attrs.paddingRight = `${padEnd[1]}dp`;
+  const padTop = argsStr.match(/\.padding\([^)]*top\s*=\s*(\d+(?:\.\d+)?)\.dp/);
+  if (padTop) attrs.paddingTop = `${padTop[1]}dp`;
+  const padBottom = argsStr.match(/\.padding\([^)]*bottom\s*=\s*(\d+(?:\.\d+)?)\.dp/);
+  if (padBottom) attrs.paddingBottom = `${padBottom[1]}dp`;
+
+  const fillWFrac = argsStr.match(/fillMaxWidth\(\s*([0-9.]+)f?\s*\)/);
+  if (fillWFrac) attrs.widthPercent = `${Math.round(Number(fillWFrac[1]) * 100)}%`;
+
+  const fillHFrac = argsStr.match(/fillMaxHeight\(\s*([0-9.]+)f?\s*\)/);
+  if (fillHFrac) attrs.heightPercent = `${Math.round(Number(fillHFrac[1]) * 100)}%`;
+
+  const sizeTwoMatch = argsStr.match(/\.size\(\s*(?:width\s*=\s*)?(\d+(?:\.\d+)?)\.dp\s*,\s*(?:height\s*=\s*)?(\d+(?:\.\d+)?)\.dp\s*\)/);
+  if (sizeTwoMatch) {
+    attrs.layout_width = `${sizeTwoMatch[1]}dp`;
+    attrs.layout_height = `${sizeTwoMatch[2]}dp`;
+  } else {
+    const sizeMatch = argsStr.match(/\.size\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/);
+    if (sizeMatch) {
+      attrs.layout_width = `${sizeMatch[1]}dp`;
+      attrs.layout_height = `${sizeMatch[1]}dp`;
+    }
   }
-  const heightMatch = argsStr.match(/\.height\(\s*(\d+)\.dp\s*\)/);
+  const heightMatch = argsStr.match(/\.height\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/);
   if (heightMatch) attrs.layout_height = `${heightMatch[1]}dp`;
 
-  const widthMatch = argsStr.match(/\.width\(\s*(\d+)\.dp\s*\)/);
+  const widthMatch = argsStr.match(/\.width\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/);
   if (widthMatch) attrs.layout_width = `${widthMatch[1]}dp`;
+
+  const weightMatch = argsStr.match(/\.weight\(\s*([0-9.]+)f?/);
+  if (weightMatch) attrs.flexWeight = weightMatch[1];
+
+  const offsetMatch = argsStr.match(/\.offset\(\s*(?:x\s*=\s*)?(-?\d+(?:\.\d+)?)\.dp(?:\s*,\s*(?:y\s*=\s*)?(-?\d+(?:\.\d+)?)\.dp)?/);
+  if (offsetMatch) {
+    attrs.offsetX = `${offsetMatch[1]}px`;
+    if (offsetMatch[2]) attrs.offsetY = `${offsetMatch[2]}px`;
+  }
+
+  // Arrangement & Alignment
+  const vArr = argsStr.match(/verticalArrangement\s*=\s*Arrangement\.([A-Za-z]+)/);
+  if (vArr) {
+    if (vArr[1] === 'Center') attrs.justifyContent = 'center';
+    else if (vArr[1] === 'Bottom') attrs.justifyContent = 'flex-end';
+    else if (vArr[1] === 'Top') attrs.justifyContent = 'flex-start';
+    else if (vArr[1] === 'SpaceBetween') attrs.justifyContent = 'space-between';
+    else if (vArr[1] === 'SpaceAround') attrs.justifyContent = 'space-around';
+    else if (vArr[1] === 'SpaceEvenly') attrs.justifyContent = 'space-evenly';
+  }
+  const hArr = argsStr.match(/horizontalArrangement\s*=\s*Arrangement\.([A-Za-z]+)/);
+  if (hArr) {
+    if (hArr[1] === 'Center') attrs.justifyContent = 'center';
+    else if (hArr[1] === 'End') attrs.justifyContent = 'flex-end';
+    else if (hArr[1] === 'Start') attrs.justifyContent = 'flex-start';
+    else if (hArr[1] === 'SpaceBetween') attrs.justifyContent = 'space-between';
+    else if (hArr[1] === 'SpaceAround') attrs.justifyContent = 'space-around';
+    else if (hArr[1] === 'SpaceEvenly') attrs.justifyContent = 'space-evenly';
+  }
+  const spacedBy = argsStr.match(/Arrangement\.spacedBy\(\s*(\d+(?:\.\d+)?)\.dp/);
+  if (spacedBy) attrs.gap = `${spacedBy[1]}px`;
+
+  const hAlign = argsStr.match(/horizontalAlignment\s*=\s*Alignment\.([A-Za-z]+)/);
+  if (hAlign) {
+    if (hAlign[1] === 'CenterHorizontally') attrs.alignItems = 'center';
+    else if (hAlign[1] === 'End') attrs.alignItems = 'flex-end';
+    else if (hAlign[1] === 'Start') attrs.alignItems = 'flex-start';
+  }
+  const vAlign = argsStr.match(/verticalAlignment\s*=\s*Alignment\.([A-Za-z]+)/);
+  if (vAlign) {
+    if (vAlign[1] === 'CenterVertically') attrs.alignItems = 'center';
+    else if (vAlign[1] === 'Bottom') attrs.alignItems = 'flex-end';
+    else if (vAlign[1] === 'Top') attrs.alignItems = 'flex-start';
+  }
+  const boxAlign = argsStr.match(/contentAlignment\s*=\s*Alignment\.([A-Za-z]+)/);
+  if (boxAlign) {
+    if (boxAlign[1] === 'Center') {
+      attrs.justifyContent = 'center';
+      attrs.alignItems = 'center';
+    } else if (boxAlign[1] === 'TopCenter') {
+      attrs.justifyContent = 'flex-start';
+      attrs.alignItems = 'center';
+    } else if (boxAlign[1] === 'TopEnd') {
+      attrs.justifyContent = 'flex-start';
+      attrs.alignItems = 'flex-end';
+    } else if (boxAlign[1] === 'CenterStart') {
+      attrs.justifyContent = 'center';
+      attrs.alignItems = 'flex-start';
+    } else if (boxAlign[1] === 'CenterEnd') {
+      attrs.justifyContent = 'center';
+      attrs.alignItems = 'flex-end';
+    } else if (boxAlign[1] === 'BottomStart') {
+      attrs.justifyContent = 'flex-end';
+      attrs.alignItems = 'flex-start';
+    } else if (boxAlign[1] === 'BottomCenter') {
+      attrs.justifyContent = 'flex-end';
+      attrs.alignItems = 'center';
+    } else if (boxAlign[1] === 'BottomEnd') {
+      attrs.justifyContent = 'flex-end';
+      attrs.alignItems = 'flex-end';
+    }
+  }
+  const modAlign = argsStr.match(/\.align\(\s*Alignment\.([A-Za-z]+)\s*\)/);
+  if (modAlign) {
+    if (modAlign[1].includes('Center')) attrs.alignSelf = 'center';
+    else if (modAlign[1].includes('End')) attrs.alignSelf = 'flex-end';
+    else if (modAlign[1].includes('Start')) attrs.alignSelf = 'flex-start';
+  }
 
   const bgDotMatch = argsStr.match(/\.background\(\s*(Color\([^)]*\)|[^,)]+)/);
   if (bgDotMatch) {
@@ -374,19 +473,42 @@ function parseModifierAttrs(
     if (c) attrs.textColor = c;
   }
 
-  const fontSizeMatch = argsStr.match(/\bfontSize\s*=\s*(\d+)\.sp/);
+  const fontSizeMatch = argsStr.match(/\bfontSize\s*=\s*(\d+(?:\.\d+)?)\.sp/);
   if (fontSizeMatch) {
     attrs.textSize = `${fontSizeMatch[1]}sp`;
+  } else if (/displayLarge/.test(argsStr)) {
+    attrs.textSize = '36sp';
+  } else if (/displayMedium/.test(argsStr)) {
+    attrs.textSize = '32sp';
   } else if (/headlineLarge/.test(argsStr)) {
     attrs.textSize = '28sp';
   } else if (/headlineMedium/.test(argsStr)) {
     attrs.textSize = '24sp';
-  } else if (/titleLarge/.test(argsStr)) {
+  } else if (/headlineSmall|titleLarge/.test(argsStr)) {
     attrs.textSize = '20sp';
   } else if (/titleMedium/.test(argsStr)) {
     attrs.textSize = '16sp';
   } else if (/bodySmall|labelSmall/.test(argsStr)) {
     attrs.textSize = '12sp';
+  }
+
+  const fontWeightMatch = argsStr.match(/\bfontWeight\s*=\s*FontWeight\.([A-Za-z0-9]+)/);
+  if (fontWeightMatch) {
+    const fw = fontWeightMatch[1];
+    if (fw === 'Bold' || fw === 'W700') attrs.fontWeight = '700';
+    else if (fw === 'SemiBold' || fw === 'W600') attrs.fontWeight = '600';
+    else if (fw === 'Medium' || fw === 'W500') attrs.fontWeight = '500';
+    else if (fw === 'Light' || fw === 'W300') attrs.fontWeight = '300';
+    else if (fw === 'Thin' || fw === 'W100') attrs.fontWeight = '100';
+    else if (fw === 'ExtraBold' || fw === 'W800' || fw === 'Black' || fw === 'W900') attrs.fontWeight = '800';
+  }
+  if (/FontStyle\.Italic/.test(argsStr)) attrs.fontStyle = 'italic';
+
+  const textAlignMatch = argsStr.match(/\btextAlign\s*=\s*TextAlign\.([A-Za-z]+)/);
+  if (textAlignMatch) {
+    if (textAlignMatch[1] === 'Center') attrs.textAlign = 'center';
+    else if (textAlignMatch[1] === 'End' || textAlignMatch[1] === 'Right') attrs.textAlign = 'right';
+    else if (textAlignMatch[1] === 'Start' || textAlignMatch[1] === 'Left') attrs.textAlign = 'left';
   }
 
   const colorMatch = argsStr.match(/\b(?:color|tint)\s*=\s*(Color\([^)]*\)|[^,)]+)/);
