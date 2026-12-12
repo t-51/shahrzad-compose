@@ -474,10 +474,11 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       .map((z) => `<option value="${z}" ${this.zoom === z ? 'selected' : ''}>${z}%</option>`)
       .join('') + (!zoomPresets.includes(this.zoom) ? `<option value="${this.zoom}" selected>${this.zoom}%</option>` : '');
 
+    const nodeStyles: string[] = [];
     const contentHtml = this.deviceSnapshotDataUrl
       ? `<div class="snapshot-wrap"><img id="streamImg" src="${this.deviceSnapshotDataUrl}" alt="Device Screen" class="snapshot-img ${this.streaming ? 'interactive' : ''}" draggable="false" /></div>`
       : opts.rootNode
-        ? this.renderNode(opts.rootNode)
+        ? this.renderNode(opts.rootNode, nodeStyles)
         : `<div class="empty-msg">${escapeHtml(opts.statusMessage)}</div>`;
 
     return `<!DOCTYPE html>
@@ -625,6 +626,8 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     font-weight: 600;
     display: flex;
     align-items: center;
+    width: 100%;
+    flex-shrink: 0;
   }
   .node-TextView { font-size: 15px; line-height: 1.4; }
   .node-Button {
@@ -707,6 +710,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   .snapshot-wrap { width: 100%; height: 100%; background: #000; }
   .snapshot-img { width: 100%; height: auto; display: block; user-select: none; }
   .snapshot-img.interactive { cursor: crosshair; }
+  ${nodeStyles.join('\n  ')}
 </style>
 </head>
 <body>
@@ -838,7 +842,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
 </html>`;
   }
 
-  private renderNode(node: PreviewNode): string {
+  private renderNode(node: PreviewNode, nodeStyles: string[]): string {
     const styles: string[] = [];
     if (node.attrs.orientation === 'horizontal') styles.push('flex-direction: row');
     if (node.attrs.padding) styles.push(`padding: ${cssVal(node.attrs.padding)}`);
@@ -891,8 +895,12 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
 
     if (node.attrs.isSpacer === 'true') styles.push('flex-shrink: 0');
 
-    const styleAttr = styles.length > 0 ? ` style="${escapeHtml(styles.join('; '))}"` : '';
-    const childrenHtml = node.children.map((c) => this.renderNode(c)).join('');
+    let extraClass = '';
+    if (styles.length > 0) {
+      extraClass = ` n-${nodeStyles.length}`;
+      nodeStyles.push(`.${extraClass.trim()} { ${styles.join('; ')} }`);
+    }
+    const childrenHtml = node.children.map((c) => this.renderNode(c, nodeStyles)).join('');
 
     let inner = '';
     if (node.kind === 'EditText') {
@@ -912,7 +920,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       inner = escapeHtml(node.text);
     }
 
-    return `<div class="android-node node-${escapeHtml(node.kind)}" data-line="${node.line}" title="${escapeHtml(node.kind)} (line ${node.line})"${styleAttr}>${inner}${childrenHtml}</div>`;
+    return `<div class="android-node node-${escapeHtml(node.kind)}${extraClass}" data-line="${node.line}" title="${escapeHtml(node.kind)} (line ${node.line})">${inner}${childrenHtml}</div>`;
   }
 }
 
