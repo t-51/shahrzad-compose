@@ -5,6 +5,14 @@ import * as vscode from 'vscode';
 import { AdbService } from '../android/adbService';
 import { getExtensionConfig, PreviewDevicePreset } from '../core/config';
 import { AndroidStudioState } from '../core/state';
+import {
+  ComposeUpdatePayload,
+  deleteComposeNode,
+  duplicateComposeNode,
+  insertComposeWidget,
+  moveComposeNode,
+  updateComposeNode,
+} from './composeMutator';
 import { ComposePreviewDefinition, parseComposePreviews } from './composePreviewParser';
 import {
   deleteXmlNode,
@@ -372,7 +380,56 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         );
         break;
       }
+      case 'composeInsertWidget': {
+        const widgetType = String(msg.widgetType ?? 'Text');
+        const targetLine = msg.targetLine !== undefined ? Number(msg.targetLine) : undefined;
+        await this.applyComposeMutation((kt) => insertComposeWidget(kt, targetLine, widgetType));
+        break;
+      }
+      case 'composeUpdateAttrs': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        const updates = (msg.updates ?? {}) as ComposeUpdatePayload;
+        if (!nodeLine) return;
+        this.selectedNodeLine = nodeLine;
+        await this.applyComposeMutation((kt) => updateComposeNode(kt, nodeLine, updates));
+        break;
+      }
+      case 'composeDeleteNode': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        if (!nodeLine) return;
+        this.selectedNodeLine = undefined;
+        await this.applyComposeMutation((kt) => deleteComposeNode(kt, nodeLine));
+        break;
+      }
+      case 'composeDuplicateNode': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        if (!nodeLine) return;
+        await this.applyComposeMutation((kt) => duplicateComposeNode(kt, nodeLine));
+        break;
+      }
+      case 'composeMoveNode': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        const direction = msg.direction === 'up' ? 'up' : 'down';
+        if (!nodeLine) return;
+        await this.applyComposeMutation((kt) => moveComposeNode(kt, nodeLine, direction));
+        break;
+      }
     }
+  }
+
+  private async applyComposeMutation(mutator: (kt: string) => string): Promise<void> {
+    if (!this.activeDocumentUri) return;
+    const doc = await vscode.workspace.openTextDocument(this.activeDocumentUri);
+    if (doc.languageId !== 'kotlin') return;
+    const original = doc.getText();
+    const updated = mutator(original);
+    if (updated === original) return;
+
+    const edit = new vscode.WorkspaceEdit();
+    const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(original.length));
+    edit.replace(doc.uri, fullRange, updated);
+    await vscode.workspace.applyEdit(edit);
+    await this.refreshCurrent();
   }
 
   private async applyXmlMutation(mutator: (xml: string) => string): Promise<void> {
@@ -701,6 +758,117 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       </div>`;
   }
 
+  private renderComposeInspectorPanel(selected: PreviewNode | undefined): string {
+    if (!selected) {
+      return `<div class="inspector-empty">
+        <div class="insp-title">Compose Inspector</div>
+        <p>Click any Composable on the screen to edit its text, font, colors, shape, padding, or size in Kotlin.</p>
+        <p>Drag Compose widgets from the left Palette onto the screen to insert Kotlin code.</p>
+      </div>`;
+    }
+    const a = selected.attrs;
+    const textVal = selected.text ?? selected.children.find((c) => c.kind === 'TextView')?.text ?? '';
+    const textSizeVal = (a.textSize ?? '15sp').replace(/sp|dp|px/g, '');
+    const textColorVal = /^#[0-9a-fA-F]{6}$/.test(a.textColor ?? '') ? a.textColor : '#1D1B20';
+    const bgVal = /^#[0-9a-fA-F]{6}$/.test(a.background ?? '') ? a.background : '#6750A4';
+    const fontWeightVal = a.fontWeight ?? '';
+    const padVal = (a.padding ?? '').replace(/dp|px/g, '');
+    const widthVal = a.layout_width ?? '';
+    const heightVal = a.layout_height ?? '';
+    const cornerVal = (a.borderRadius ?? '12').replace(/dp|px|%/g, '');
+    const strokeWVal = (a.borderWidth ?? '0').replace(/dp|px/g, '');
+    const strokeCVal = /^#[0-9a-fA-F]{6}$/.test(a.borderColor ?? '') ? a.borderColor : '#1D1B20';
+    const gapVal = (a.gap ?? '').replace(/dp|px/g, '');
+
+    return `<div class="insp-header">
+        <div>
+          <div class="insp-kind">${escapeHtml(selected.kind)}</div>
+          <div class="insp-line">Line ${selected.line} (Compose)</div>
+        </div>
+        <div class="insp-actions">
+          <button id="cMoveUp" title="Move Up">↑</button>
+          <button id="cMoveDown" title="Move Down">↓</button>
+          <button id="cDup" title="Duplicate">⧉</button>
+          <button id="cDel" class="danger" title="Delete">🗑</button>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Content &amp; Typography</div>
+        <label>Text <input type="text" id="cText" value="${escapeHtml(textVal)}" placeholder="Text" /></label>
+        <div class="insp-row">
+          <label>Size (sp) <input type="number" id="cFontSize" value="${escapeHtml(textSizeVal)}" min="8" max="72" /></label>
+          <label>Color <input type="color" id="cTextColor" value="${escapeHtml(textColorVal)}" /></label>
+        </div>
+        <label>Font Weight
+          <select id="cFontWeight">
+            <option value="">Default</option>
+            <option value="Normal" ${fontWeightVal === '400' ? 'selected' : ''}>Normal</option>
+            <option value="Medium" ${fontWeightVal === '500' ? 'selected' : ''}>Medium</option>
+            <option value="SemiBold" ${fontWeightVal === '600' ? 'selected' : ''}>SemiBold</option>
+            <option value="Bold" ${fontWeightVal === '700' ? 'selected' : ''}>Bold</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Modifier Size &amp; Padding</div>
+        <div class="insp-row">
+          <label>Width
+            <select id="cWidthPreset">
+              <option value="">Default</option>
+              <option value="fillMaxWidth" ${widthVal === 'match_parent' ? 'selected' : ''}>fillMaxWidth</option>
+              <option value="custom">Custom dp</option>
+            </select>
+          </label>
+          <label>Width (dp) <input type="number" id="cWidthDp" value="${escapeHtml(widthVal.endsWith('dp') ? widthVal.replace('dp', '') : '')}" placeholder="dp" /></label>
+        </div>
+        <div class="insp-row">
+          <label>Height (dp) <input type="number" id="cHeightDp" value="${escapeHtml(heightVal.endsWith('dp') ? heightVal.replace('dp', '') : '')}" placeholder="dp" /></label>
+          <label>Padding (dp) <input type="number" id="cPadding" value="${escapeHtml(padVal)}" min="0" placeholder="0" /></label>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Background, Shape &amp; Border</div>
+        <div class="insp-row">
+          <label>Background <input type="color" id="cBgColor" value="${escapeHtml(bgVal)}" /></label>
+          <button id="cApplyBg" class="insp-btn-sm">Set Color</button>
+          <button id="cClearBg" class="insp-btn-sm">Clear</button>
+        </div>
+        <div class="insp-row">
+          <label>Shape
+            <select id="cShapeType">
+              <option value="rounded">Rounded</option>
+              <option value="circle">Circle</option>
+              <option value="rectangle">Rectangle</option>
+            </select>
+          </label>
+          <label>Radius (dp) <input type="number" id="cRadius" value="${escapeHtml(cornerVal)}" min="0" max="100" /></label>
+        </div>
+        <div class="insp-row">
+          <label>Border (dp) <input type="number" id="cBorderW" value="${escapeHtml(strokeWVal)}" min="0" max="20" /></label>
+          <label>Border <input type="color" id="cBorderC" value="${escapeHtml(strokeCVal)}" /></label>
+        </div>
+        <button id="cApplyStyleBtn" class="insp-btn-primary">Apply Shape &amp; Border</button>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Container Alignment</div>
+        <div class="insp-row">
+          <label>Horizontal
+            <select id="cAlignH">
+              <option value="">Default</option>
+              <option value="Start">Start</option>
+              <option value="CenterHorizontally">Center</option>
+              <option value="End">End</option>
+            </select>
+          </label>
+          <label>Gap (dp) <input type="number" id="cGap" value="${escapeHtml(gapVal)}" min="0" placeholder="8" /></label>
+        </div>
+      </div>`;
+  }
+
   private buildHtml(opts: {
     nonce: string;
     fileName: string;
@@ -754,8 +922,13 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       })
       .join('');
 
-    const showXmlDesigner = opts.mode === 'xml' && this.designMode && !this.deviceSnapshotDataUrl;
-    const selectedNode = showXmlDesigner ? this.findNodeByLine(opts.rootNode, this.selectedNodeLine) : undefined;
+    const showDesigner =
+      (opts.mode === 'xml' || opts.mode === 'compose') &&
+      this.designMode &&
+      !this.deviceSnapshotDataUrl;
+    const isComposeDesigner = showDesigner && opts.mode === 'compose';
+    const isXmlDesigner = showDesigner && opts.mode === 'xml';
+    const selectedNode = showDesigner ? this.findNodeByLine(opts.rootNode, this.selectedNodeLine) : undefined;
     const shellClasses = [
       'phone-shell',
       dims.isRound ? 'device-round' : '',
@@ -1151,7 +1324,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       <select id="zoomSelect" title="Zoom">${zoomOptions}</select>
       <button id="zoomInBtn" title="Zoom In">+</button>
     </span>
-    ${opts.mode === 'xml' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual XML Designer">🎨 Design</button>` : ''}
+    ${opts.mode === 'xml' || opts.mode === 'compose' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual UI Designer">🎨 Design</button>` : ''}
     <button id="refreshBtn" title="Refresh Preview">Refresh</button>
     <button id="streamBtn" class="${this.streaming ? 'streaming' : 'primary'}" title="Stream live Android device/emulator screen with touch input">${this.streaming ? '⏹ Stop Stream' : '▶ Live Stream'}</button>
     <button id="captureBtn" title="Take single device screenshot">Snapshot</button>
@@ -1159,9 +1332,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   </div>
   <div class="designer-workspace">
     ${
-      showXmlDesigner
+      isXmlDesigner
         ? `<aside class="palette-panel">
-            <div class="pal-title">Widgets</div>
+            <div class="pal-title">XML Widgets</div>
             <div class="pal-item" draggable="true" data-widget="TextView">𝐓 TextView</div>
             <div class="pal-item" draggable="true" data-widget="Button">▭ Button</div>
             <div class="pal-item" draggable="true" data-widget="EditText">✎ EditText</div>
@@ -1169,7 +1342,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
             <div class="pal-item" draggable="true" data-widget="CheckBox">☑ CheckBox</div>
             <div class="pal-item" draggable="true" data-widget="Switch">Toggle Switch</div>
             <div class="pal-item" draggable="true" data-widget="ProgressBar">◌ ProgressBar</div>
-            <div class="pal-title">Layouts</div>
+            <div class="pal-title">XML Layouts</div>
             <div class="pal-item" draggable="true" data-widget="LinearLayout">☰ LinearLayout (V)</div>
             <div class="pal-item" draggable="true" data-widget="LinearLayoutH">⫼ LinearLayout (H)</div>
             <div class="pal-item" draggable="true" data-widget="ConstraintLayout">⊞ ConstraintLayout</div>
@@ -1178,7 +1351,23 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
             <div class="pal-item" draggable="true" data-widget="ScrollView">↕ ScrollView</div>
             <div class="pal-item" draggable="true" data-widget="RecyclerView">≣ RecyclerView</div>
           </aside>`
-        : ''
+        : isComposeDesigner
+          ? `<aside class="palette-panel">
+              <div class="pal-title">Compose UI</div>
+              <div class="pal-item" draggable="true" data-widget="Text">𝐓 Text</div>
+              <div class="pal-item" draggable="true" data-widget="Button">▭ Button</div>
+              <div class="pal-item" draggable="true" data-widget="OutlinedTextField">✎ TextField</div>
+              <div class="pal-item" draggable="true" data-widget="Switch">Toggle Switch</div>
+              <div class="pal-item" draggable="true" data-widget="Checkbox">☑ Checkbox</div>
+              <div class="pal-item" draggable="true" data-widget="FloatingActionButton">⊕ FAB</div>
+              <div class="pal-item" draggable="true" data-widget="Spacer">↕ Spacer</div>
+              <div class="pal-title">Compose Layouts</div>
+              <div class="pal-item" draggable="true" data-widget="Column">☰ Column</div>
+              <div class="pal-item" draggable="true" data-widget="Row">⫼ Row</div>
+              <div class="pal-item" draggable="true" data-widget="Box">▢ Box</div>
+              <div class="pal-item" draggable="true" data-widget="Card">🃏 Card</div>
+            </aside>`
+          : ''
     }
     <div class="canvas">
       <div class="${shellClasses}">
@@ -1200,9 +1389,11 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       </div>
     </div>
     ${
-      showXmlDesigner
+      isXmlDesigner
         ? `<aside class="inspector-panel">${this.renderInspectorPanel(selectedNode)}</aside>`
-        : ''
+        : isComposeDesigner
+          ? `<aside class="inspector-panel">${this.renderComposeInspectorPanel(selectedNode)}</aside>`
+          : ''
     }
   </div>
   <script nonce="${opts.nonce}">
@@ -1253,7 +1444,8 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       vscode.postMessage({ type: 'keyDevice', keyCode: 187 });
     });
 
-    const isDesignMode = ${showXmlDesigner ? 'true' : 'false'};
+    const isDesignMode = ${showDesigner ? 'true' : 'false'};
+    const isComposeMode = ${isComposeDesigner ? 'true' : 'false'};
     const selectedLine = ${this.selectedNodeLine ?? 'null'};
 
     document.querySelectorAll('[data-line]').forEach((el) => {
@@ -1286,7 +1478,13 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         });
         item.addEventListener('dblclick', () => {
           const w = item.getAttribute('data-widget');
-          if (w) vscode.postMessage({ type: 'xmlInsertWidget', widgetType: w, targetLine: selectedLine ?? undefined });
+          if (w) {
+            vscode.postMessage({
+              type: isComposeMode ? 'composeInsertWidget' : 'xmlInsertWidget',
+              widgetType: w,
+              targetLine: selectedLine ?? undefined,
+            });
+          }
         });
       });
 
@@ -1324,9 +1522,15 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
           const dropY = Math.max(0, Math.round(ev.clientY - rect.top));
           if (draggedWidget) {
             const targetLine = target.getAttribute('data-line') ? Number(target.getAttribute('data-line')) : undefined;
-            vscode.postMessage({ type: 'xmlInsertWidget', widgetType: draggedWidget, targetLine, dropX, dropY });
+            vscode.postMessage({
+              type: isComposeMode ? 'composeInsertWidget' : 'xmlInsertWidget',
+              widgetType: draggedWidget,
+              targetLine,
+              dropX,
+              dropY,
+            });
             draggedWidget = null;
-          } else if (draggedNodeLine && dragStartPos) {
+          } else if (draggedNodeLine && dragStartPos && !isComposeMode) {
             const parentRect = (target.closest('.node-ConstraintLayout') || document.getElementById('screenBody'))?.getBoundingClientRect();
             if (parentRect) {
               const mx = Math.max(0, Math.round(ev.clientX - parentRect.left - 24));
@@ -1425,6 +1629,52 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       });
       document.getElementById('inspDel')?.addEventListener('click', () => {
         if (selectedLine) vscode.postMessage({ type: 'xmlDeleteNode', nodeLine: selectedLine });
+      });
+
+      const sendCompose = (updates) => {
+        if (!selectedLine) return;
+        vscode.postMessage({ type: 'composeUpdateAttrs', nodeLine: selectedLine, updates });
+      };
+      document.getElementById('cText')?.addEventListener('change', (e) => sendCompose({ text: e.target.value }));
+      document.getElementById('cFontSize')?.addEventListener('change', (e) => sendCompose({ fontSize: e.target.value }));
+      document.getElementById('cTextColor')?.addEventListener('change', (e) => sendCompose({ textColor: e.target.value }));
+      document.getElementById('cFontWeight')?.addEventListener('change', (e) => sendCompose({ fontWeight: e.target.value }));
+      document.getElementById('cWidthPreset')?.addEventListener('change', (e) => {
+        if (e.target.value !== 'custom') sendCompose({ width: e.target.value });
+      });
+      document.getElementById('cWidthDp')?.addEventListener('change', (e) => sendCompose({ width: e.target.value }));
+      document.getElementById('cHeightDp')?.addEventListener('change', (e) => sendCompose({ height: e.target.value }));
+      document.getElementById('cPadding')?.addEventListener('change', (e) => sendCompose({ padding: e.target.value }));
+      document.getElementById('cApplyBg')?.addEventListener('click', () => {
+        sendCompose({
+          background: document.getElementById('cBgColor')?.value || '#6750A4',
+          shapeType: document.getElementById('cShapeType')?.value || 'rounded',
+          cornerRadius: document.getElementById('cRadius')?.value || '12',
+        });
+      });
+      document.getElementById('cClearBg')?.addEventListener('click', () => sendCompose({ background: '' }));
+      document.getElementById('cApplyStyleBtn')?.addEventListener('click', () => {
+        sendCompose({
+          background: document.getElementById('cBgColor')?.value || '#6750A4',
+          shapeType: document.getElementById('cShapeType')?.value || 'rounded',
+          cornerRadius: document.getElementById('cRadius')?.value || '12',
+          borderWidth: document.getElementById('cBorderW')?.value || '0',
+          borderColor: document.getElementById('cBorderC')?.value || '#1D1B20',
+        });
+      });
+      document.getElementById('cAlignH')?.addEventListener('change', (e) => sendCompose({ horizontalAlignment: e.target.value }));
+      document.getElementById('cGap')?.addEventListener('change', (e) => sendCompose({ spacedBy: e.target.value }));
+      document.getElementById('cMoveUp')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'composeMoveNode', nodeLine: selectedLine, direction: 'up' });
+      });
+      document.getElementById('cMoveDown')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'composeMoveNode', nodeLine: selectedLine, direction: 'down' });
+      });
+      document.getElementById('cDup')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'composeDuplicateNode', nodeLine: selectedLine });
+      });
+      document.getElementById('cDel')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'composeDeleteNode', nodeLine: selectedLine });
       });
     }
 

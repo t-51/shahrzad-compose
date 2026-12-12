@@ -565,6 +565,13 @@ function parseModifierAttrs(
     if (bc) attrs.borderColor = bc;
   }
 
+  const borderStrokeMatch = argsStr.match(/\bBorderStroke\(\s*(\d+)\.dp\s*,\s*(Color\([^)]*\)|[^,)]+)/);
+  if (borderStrokeMatch) {
+    attrs.borderWidth = `${borderStrokeMatch[1]}px`;
+    const bc = resolveComposeColorExpr(borderStrokeMatch[2], colorVars);
+    if (bc) attrs.borderColor = bc;
+  }
+
   return attrs;
 }
 
