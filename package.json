@@ -2,7 +2,7 @@
   "name": "android-studio-kotlin-vscode",
   "displayName": "Android Studio & Kotlin Pro for VS Code",
   "description": "Forked & fixed Android Studio & Kotlin suite for VS Code: automatic Gradle/AndroidX classpath sync for Kotlin LSP (fixes Unresolved reference), Jetpack Compose & XML UI Preview, Gradle Build & Run, Devices/AVD Manager, Logcat, JDWP Debugger, and SDK Manager.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "local-dev",
   "license": "MIT",
   "repository": {
