@@ -339,6 +339,13 @@ function parseModifierAttrs(
   const padAll = argsStr.match(/\.padding\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/);
   if (padAll) attrs.padding = `${padAll[1]}dp`;
 
+  const cpAll = argsStr.match(/\bcontentPadding\s*=\s*PaddingValues\(\s*(\d+(?:\.\d+)?)\.dp\s*\)/);
+  if (cpAll) attrs.padding = `${cpAll[1]}dp`;
+  const cpH = argsStr.match(/\bcontentPadding\s*=\s*PaddingValues\([^)]*horizontal\s*=\s*(\d+(?:\.\d+)?)\.dp/);
+  if (cpH) attrs.paddingHorizontal = `${cpH[1]}dp`;
+  const cpV = argsStr.match(/\bcontentPadding\s*=\s*PaddingValues\([^)]*vertical\s*=\s*(\d+(?:\.\d+)?)\.dp/);
+  if (cpV) attrs.paddingVertical = `${cpV[1]}dp`;
+
   const padH = argsStr.match(/\.padding\([^)]*horizontal\s*=\s*(\d+(?:\.\d+)?)\.dp/);
   if (padH) attrs.paddingHorizontal = `${padH[1]}dp`;
 
@@ -405,8 +412,15 @@ function parseModifierAttrs(
     else if (hArr[1] === 'SpaceAround') attrs.justifyContent = 'space-around';
     else if (hArr[1] === 'SpaceEvenly') attrs.justifyContent = 'space-evenly';
   }
-  const spacedBy = argsStr.match(/Arrangement\.spacedBy\(\s*(\d+(?:\.\d+)?)\.dp/);
-  if (spacedBy) attrs.gap = `${spacedBy[1]}px`;
+  const spacedBy = argsStr.match(/Arrangement\.spacedBy\(\s*(\d+(?:\.\d+)?)\.dp(?:\s*,\s*Alignment\.([A-Za-z]+))?/);
+  if (spacedBy) {
+    attrs.gap = `${spacedBy[1]}px`;
+    if (spacedBy[2]) {
+      if (spacedBy[2].includes('Center')) attrs.justifyContent = 'center';
+      else if (spacedBy[2] === 'Bottom' || spacedBy[2] === 'End') attrs.justifyContent = 'flex-end';
+      else if (spacedBy[2] === 'Top' || spacedBy[2] === 'Start') attrs.justifyContent = 'flex-start';
+    }
+  }
 
   const hAlign = argsStr.match(/horizontalAlignment\s*=\s*Alignment\.([A-Za-z]+)/);
   if (hAlign) {
@@ -769,13 +783,16 @@ function parseComposeBlock(
       }
 
       if (callee === 'TopAppBar' || callee === 'CenterAlignedTopAppBar') {
-        const titleStr = argsStr.match(/title\s*=\s*\{\s*Text\(\s*"([^"]*)"/)?.[1];
+        const titleBody = extractBalancedNamedLambda(argsStr, 'title');
+        const titleNodes = titleBody
+          ? parseComposeBlock(titleBody, fullSource, callAbsOffset, composables, visited, env, colorVars)
+          : [];
         nodes.push({
           kind: 'Toolbar',
           line: lineNumberAt(fullSource, callAbsOffset),
-          text: titleStr ? resolveTemplate(titleStr, env) : 'App',
+          text: titleNodes.length === 0 ? 'App' : undefined,
           attrs,
-          children: [],
+          children: titleNodes,
         });
       } else {
         nodes.push({

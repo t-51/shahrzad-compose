@@ -604,7 +604,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     outline-offset: -1px;
     background-color: rgba(61, 220, 132, 0.12);
   }
-  .node-LinearLayout { display: flex; flex-direction: column; gap: 6px; }
+  .node-LinearLayout { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   .node-RowLayout { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
   .node-FrameLayout, .node-ConstraintLayout, .node-RelativeLayout { display: flex; flex-direction: column; gap: 6px; position: relative; }
   .node-ScrollView, .node-NestedScrollView { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
@@ -638,7 +638,6 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    align-self: flex-start;
   }
   .node-EditText {
     border: 1.5px solid ${outline};
