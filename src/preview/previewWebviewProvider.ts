@@ -7,26 +7,52 @@ import { getExtensionConfig, PreviewDevicePreset } from '../core/config';
 import { AndroidStudioState } from '../core/state';
 import { ComposePreviewDefinition, parseComposePreviews } from './composePreviewParser';
 import {
+  deleteXmlNode,
+  duplicateXmlNode,
+  insertWidgetInXml,
+  moveXmlNode,
+  updateXmlNodeAttributes,
+  writeShapeDrawableXml,
+} from './xmlLayoutMutator';
+import {
   findResDirForLayout,
   loadAndroidResources,
   parseAndroidXmlLayout,
   PreviewNode,
 } from './xmlLayoutParser';
 
-const DEVICE_PRESETS: Record<PreviewDevicePreset, { width: number; height: number; label: string }> = {
-  pixel9: { width: 390, height: 844, label: 'Google Pixel 9' },
-  pixel9pro: { width: 412, height: 892, label: 'Google Pixel 9 Pro XL' },
-  pixelFold: { width: 640, height: 740, label: 'Google Pixel Fold' },
-  pixelTablet: { width: 820, height: 560, label: 'Google Pixel Tablet' },
-  galaxyS24Ultra: { width: 412, height: 915, label: 'Samsung Galaxy S24 Ultra' },
-  galaxyS24: { width: 360, height: 780, label: 'Samsung Galaxy S24' },
-  galaxyZFold6: { width: 680, height: 820, label: 'Samsung Galaxy Z Fold 6' },
-  galaxyA55: { width: 384, height: 854, label: 'Samsung Galaxy A55' },
-  xiaomi14Ultra: { width: 412, height: 915, label: 'Xiaomi 14 Ultra' },
-  redmiNote13Pro: { width: 393, height: 873, label: 'Redmi Note 13 Pro' },
-  iphone16ProMax: { width: 440, height: 956, label: 'iPhone 16 Pro Max' },
-  iphone16: { width: 393, height: 852, label: 'iPhone 16' },
-  iphoneSE: { width: 375, height: 667, label: 'iPhone SE' },
+type DeviceCategory = 'phone' | 'foldable' | 'tablet' | 'tv' | 'watch';
+
+interface DevicePresetSpec {
+  width: number;
+  height: number;
+  label: string;
+  category: DeviceCategory;
+  isRound?: boolean;
+}
+
+const DEVICE_PRESETS: Record<PreviewDevicePreset, DevicePresetSpec> = {
+  pixel9: { width: 390, height: 844, label: 'Google Pixel 9', category: 'phone' },
+  pixel9pro: { width: 412, height: 892, label: 'Google Pixel 9 Pro XL', category: 'phone' },
+  galaxyS24Ultra: { width: 412, height: 915, label: 'Samsung Galaxy S24 Ultra', category: 'phone' },
+  galaxyS24: { width: 360, height: 780, label: 'Samsung Galaxy S24', category: 'phone' },
+  galaxyA55: { width: 384, height: 854, label: 'Samsung Galaxy A55', category: 'phone' },
+  xiaomi14Ultra: { width: 412, height: 915, label: 'Xiaomi 14 Ultra', category: 'phone' },
+  redmiNote13Pro: { width: 393, height: 873, label: 'Redmi Note 13 Pro', category: 'phone' },
+  iphone16ProMax: { width: 440, height: 956, label: 'iPhone 16 Pro Max', category: 'phone' },
+  iphone16: { width: 393, height: 852, label: 'iPhone 16', category: 'phone' },
+  iphoneSE: { width: 375, height: 667, label: 'iPhone SE', category: 'phone' },
+  pixelFold: { width: 640, height: 740, label: 'Google Pixel Fold', category: 'foldable' },
+  galaxyZFold6: { width: 680, height: 820, label: 'Samsung Galaxy Z Fold 6', category: 'foldable' },
+  tabletSmall: { width: 600, height: 960, label: '7" Compact Tablet (600×960)', category: 'tablet' },
+  pixelTablet: { width: 820, height: 560, label: 'Google Pixel Tablet (820×560)', category: 'tablet' },
+  tablet10: { width: 800, height: 1280, label: '10.1" Tablet (800×1280)', category: 'tablet' },
+  tablet12: { width: 1024, height: 640, label: '12.4" Galaxy Tab S9+ (1024×640)', category: 'tablet' },
+  tv1080p: { width: 960, height: 540, label: 'Android TV 1080p (16:9)', category: 'tv' },
+  tv4k: { width: 1280, height: 720, label: 'Android TV 4K (16:9)', category: 'tv' },
+  wearOsRound: { width: 227, height: 227, label: 'Wear OS Large Round (454px)', category: 'watch', isRound: true },
+  wearOsSmallRound: { width: 192, height: 192, label: 'Wear OS Small Round (384px)', category: 'watch', isRound: true },
+  wearOsSquare: { width: 210, height: 230, label: 'Wear OS Square', category: 'watch' },
 };
 
 export class AndroidPreviewWebviewProvider implements vscode.Disposable {
@@ -38,6 +64,8 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   private landscape = false;
   private devicePreset: PreviewDevicePreset = getExtensionConfig().previewDefaultDevice;
   private zoom = 100;
+  private designMode = true;
+  private selectedNodeLine: number | undefined;
   private deviceSnapshotDataUrl: string | undefined;
   private streaming = false;
   private streamTimer: NodeJS.Timeout | undefined;
@@ -269,7 +297,97 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         this.deviceSnapshotDataUrl = undefined;
         await this.refreshCurrent();
         break;
+      case 'toggleDesignMode':
+        this.designMode = !this.designMode;
+        await this.refreshCurrent();
+        break;
+      case 'selectNode': {
+        const line = Math.max(1, Number(msg.line ?? 1));
+        this.selectedNodeLine = line;
+        if (this.activeDocumentUri) {
+          const doc = await vscode.workspace.openTextDocument(this.activeDocumentUri);
+          const editor = await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+          const lineIdx = Math.min(doc.lineCount - 1, line - 1);
+          const lineRange = doc.lineAt(lineIdx).range;
+          editor.selection = new vscode.Selection(lineRange.start, lineRange.end);
+          editor.revealRange(lineRange, vscode.TextEditorRevealType.InCenter);
+        }
+        await this.refreshCurrent();
+        break;
+      }
+      case 'xmlInsertWidget': {
+        const widgetType = String(msg.widgetType ?? 'TextView');
+        const targetLine = msg.targetLine !== undefined ? Number(msg.targetLine) : undefined;
+        const dropX = msg.dropX !== undefined ? Number(msg.dropX) : undefined;
+        const dropY = msg.dropY !== undefined ? Number(msg.dropY) : undefined;
+        await this.applyXmlMutation((xml) => insertWidgetInXml(xml, targetLine, widgetType, dropX, dropY));
+        break;
+      }
+      case 'xmlUpdateAttrs': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        const updates = (msg.updates ?? {}) as Record<string, string>;
+        if (!nodeLine) return;
+        this.selectedNodeLine = nodeLine;
+        await this.applyXmlMutation((xml) => updateXmlNodeAttributes(xml, nodeLine, updates));
+        break;
+      }
+      case 'xmlDeleteNode': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        if (!nodeLine) return;
+        this.selectedNodeLine = undefined;
+        await this.applyXmlMutation((xml) => deleteXmlNode(xml, nodeLine));
+        break;
+      }
+      case 'xmlDuplicateNode': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        if (!nodeLine) return;
+        await this.applyXmlMutation((xml) => duplicateXmlNode(xml, nodeLine));
+        break;
+      }
+      case 'xmlMoveNode': {
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        const direction = msg.direction === 'up' ? 'up' : 'down';
+        if (!nodeLine) return;
+        await this.applyXmlMutation((xml) => moveXmlNode(xml, nodeLine, direction));
+        break;
+      }
+      case 'xmlApplyShape': {
+        if (!this.activeDocumentUri) return;
+        const nodeLine = Number(msg.nodeLine ?? this.selectedNodeLine ?? 0);
+        if (!nodeLine) return;
+        const drawableName = `bg_shape_line_${nodeLine}`;
+        const ref = writeShapeDrawableXml(this.activeDocumentUri.fsPath, drawableName, {
+          shapeType: msg.shapeType === 'oval' ? 'oval' : 'rectangle',
+          fillColor: String(msg.fillColor ?? '#6750A4'),
+          cornerRadiusDp: Number(msg.cornerRadiusDp ?? 12),
+          strokeWidthDp: Number(msg.strokeWidthDp ?? 0),
+          strokeColor: String(msg.strokeColor ?? '#000000'),
+        });
+        this.selectedNodeLine = nodeLine;
+        await this.applyXmlMutation((xml) =>
+          updateXmlNodeAttributes(xml, nodeLine, {
+            'android:background': ref,
+            'app:backgroundTint': '@null',
+          })
+        );
+        break;
+      }
     }
+  }
+
+  private async applyXmlMutation(mutator: (xml: string) => string): Promise<void> {
+    if (!this.activeDocumentUri) return;
+    const doc = await vscode.workspace.openTextDocument(this.activeDocumentUri);
+    if (doc.languageId !== 'xml') return;
+    const original = doc.getText();
+    const updated = mutator(original);
+    if (updated === original) return;
+
+    const edit = new vscode.WorkspaceEdit();
+    const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(original.length));
+    edit.replace(doc.uri, fullRange, updated);
+    await vscode.workspace.applyEdit(edit);
+    await this.refreshCurrent();
   }
 
   private async startStream(): Promise<void> {
@@ -414,19 +532,173 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     return sources;
   }
 
-  private getDeviceDimensions(activePreview?: ComposePreviewDefinition): { width: number; height: number; label: string } {
+  private getDeviceDimensions(activePreview?: ComposePreviewDefinition): {
+    width: number;
+    height: number;
+    label: string;
+    category: DeviceCategory;
+    isRound?: boolean;
+  } {
     if (activePreview?.widthDp || activePreview?.heightDp) {
       const w = activePreview.widthDp ?? 390;
       const h = activePreview.heightDp ?? 844;
       return this.landscape
-        ? { width: h, height: w, label: `${w}×${h}dp (Land)` }
-        : { width: w, height: h, label: `${w}×${h}dp` };
+        ? { width: h, height: w, label: `${w}×${h}dp (Land)`, category: 'phone' }
+        : { width: w, height: h, label: `${w}×${h}dp`, category: 'phone' };
     }
     const base = DEVICE_PRESETS[this.devicePreset] ?? DEVICE_PRESETS.pixel9;
 
     return this.landscape
-      ? { width: base.height, height: base.width, label: `${base.label} (Land)` }
+      ? { ...base, width: base.height, height: base.width, label: `${base.label} (Land)` }
       : base;
+  }
+
+  private findNodeByLine(node: PreviewNode | undefined, line: number | undefined): PreviewNode | undefined {
+    if (!node || line === undefined) return undefined;
+    if (node.line === line) return node;
+    for (const c of node.children) {
+      const found = this.findNodeByLine(c, line);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  private renderInspectorPanel(selected: PreviewNode | undefined): string {
+    if (!selected) {
+      return `<div class="inspector-empty">
+        <div class="insp-title">Inspector</div>
+        <p>Click any element on the screen to edit its text, size, colors, margins, or shape.</p>
+        <p>Drag widgets from the left Palette onto the screen to add them to your XML.</p>
+      </div>`;
+    }
+    const a = selected.attrs;
+    const textVal = a.text ?? '';
+    const hintVal = a.hint ?? '';
+    const widthVal = a.layout_width ?? 'wrap_content';
+    const heightVal = a.layout_height ?? 'wrap_content';
+    const textSizeVal = (a.textSize ?? '15sp').replace(/sp|dp|px/g, '');
+    const textColorVal = /^#[0-9a-fA-F]{6}$/.test(a.textColor ?? '') ? a.textColor : '#1D1B20';
+    const bgVal = /^#[0-9a-fA-F]{6}$/.test(a.background ?? '') ? a.background : '#6750A4';
+    const isBold = (a.textStyle ?? '').includes('bold') || a.fontWeight === '700';
+    const isItalic = (a.textStyle ?? '').includes('italic') || a.fontStyle === 'italic';
+    const padVal = (a.padding ?? '').replace(/dp|px/g, '');
+    const mStartVal = (a.layout_marginStart ?? a.marginLeft ?? '').replace(/dp|px/g, '');
+    const mTopVal = (a.layout_marginTop ?? a.marginTop ?? '').replace(/dp|px/g, '');
+    const mEndVal = (a.layout_marginEnd ?? a.marginRight ?? '').replace(/dp|px/g, '');
+    const mBottomVal = (a.layout_marginBottom ?? a.marginBottom ?? '').replace(/dp|px/g, '');
+    const cornerVal = (a.borderRadius ?? '12').replace(/dp|px|%/g, '');
+    const strokeWVal = (a.borderWidth ?? '0').replace(/dp|px/g, '');
+    const strokeCVal = /^#[0-9a-fA-F]{6}$/.test(a.borderColor ?? '') ? a.borderColor : '#1D1B20';
+
+    return `<div class="insp-header">
+        <div>
+          <div class="insp-kind">${escapeHtml(selected.kind)}</div>
+          <div class="insp-line">Line ${selected.line}</div>
+        </div>
+        <div class="insp-actions">
+          <button id="inspMoveUp" title="Move Up">↑</button>
+          <button id="inspMoveDown" title="Move Down">↓</button>
+          <button id="inspDup" title="Duplicate">⧉</button>
+          <button id="inspDel" class="danger" title="Delete">🗑</button>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Content</div>
+        <label>Text <input type="text" id="attrText" value="${escapeHtml(textVal)}" placeholder="android:text" /></label>
+        <label>Hint <input type="text" id="attrHint" value="${escapeHtml(hintVal)}" placeholder="android:hint" /></label>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Size</div>
+        <div class="insp-row">
+          <label>Width
+            <select id="attrWidthPreset">
+              <option value="wrap_content" ${widthVal === 'wrap_content' ? 'selected' : ''}>wrap</option>
+              <option value="match_parent" ${widthVal === 'match_parent' ? 'selected' : ''}>match</option>
+              <option value="custom" ${widthVal !== 'wrap_content' && widthVal !== 'match_parent' ? 'selected' : ''}>dp</option>
+            </select>
+          </label>
+          <label>Custom <input type="text" id="attrWidthCustom" value="${escapeHtml(widthVal)}" placeholder="120dp" /></label>
+        </div>
+        <div class="insp-row">
+          <label>Height
+            <select id="attrHeightPreset">
+              <option value="wrap_content" ${heightVal === 'wrap_content' ? 'selected' : ''}>wrap</option>
+              <option value="match_parent" ${heightVal === 'match_parent' ? 'selected' : ''}>match</option>
+              <option value="custom" ${heightVal !== 'wrap_content' && heightVal !== 'match_parent' ? 'selected' : ''}>dp</option>
+            </select>
+          </label>
+          <label>Custom <input type="text" id="attrHeightCustom" value="${escapeHtml(heightVal)}" placeholder="48dp" /></label>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Typography</div>
+        <div class="insp-row">
+          <label>Size (sp) <input type="number" id="attrTextSize" value="${escapeHtml(textSizeVal)}" min="8" max="72" /></label>
+          <label>Color <input type="color" id="attrTextColor" value="${escapeHtml(textColorVal)}" /></label>
+        </div>
+        <div class="insp-row">
+          <label class="chk"><input type="checkbox" id="attrBold" ${isBold ? 'checked' : ''} /> Bold</label>
+          <label class="chk"><input type="checkbox" id="attrItalic" ${isItalic ? 'checked' : ''} /> Italic</label>
+        </div>
+        <label>Gravity
+          <select id="attrGravity">
+            <option value="">Default</option>
+            <option value="start" ${a.gravity === 'start' ? 'selected' : ''}>Start</option>
+            <option value="center" ${a.gravity === 'center' ? 'selected' : ''}>Center</option>
+            <option value="end" ${a.gravity === 'end' ? 'selected' : ''}>End</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Spacing (dp)</div>
+        <div class="insp-row">
+          <label>Padding <input type="number" id="attrPadding" value="${escapeHtml(padVal)}" min="0" placeholder="0" /></label>
+          <label>Margin Top <input type="number" id="attrMarginTop" value="${escapeHtml(mTopVal)}" min="0" placeholder="0" /></label>
+        </div>
+        <div class="insp-row">
+          <label>Start <input type="number" id="attrMarginStart" value="${escapeHtml(mStartVal)}" min="0" placeholder="0" /></label>
+          <label>End <input type="number" id="attrMarginEnd" value="${escapeHtml(mEndVal)}" min="0" placeholder="0" /></label>
+          <label>Bottom <input type="number" id="attrMarginBottom" value="${escapeHtml(mBottomVal)}" min="0" placeholder="0" /></label>
+        </div>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Background &amp; Shape</div>
+        <div class="insp-row">
+          <label>Solid BG <input type="color" id="attrBgColor" value="${escapeHtml(bgVal)}" /></label>
+          <button id="applySolidBgBtn" class="insp-btn-sm">Set BG</button>
+          <button id="clearBgBtn" class="insp-btn-sm">Clear</button>
+        </div>
+        <div class="insp-sub">Shape Drawable Generator</div>
+        <div class="insp-row">
+          <label>Shape
+            <select id="shapeType">
+              <option value="rectangle">Rectangle</option>
+              <option value="oval">Oval / Circle</option>
+            </select>
+          </label>
+          <label>Fill <input type="color" id="shapeFill" value="${escapeHtml(bgVal)}" /></label>
+        </div>
+        <div class="insp-row">
+          <label>Radius (dp) <input type="number" id="shapeRadius" value="${escapeHtml(cornerVal)}" min="0" max="100" /></label>
+          <label>Border (dp) <input type="number" id="shapeStrokeW" value="${escapeHtml(strokeWVal)}" min="0" max="20" /></label>
+          <label>Border <input type="color" id="shapeStrokeC" value="${escapeHtml(strokeCVal)}" /></label>
+        </div>
+        <button id="applyShapeBtn" class="insp-btn-primary">Apply Shape Drawable</button>
+      </div>
+
+      <div class="insp-section">
+        <div class="insp-sec-title">Quick Constraints</div>
+        <div class="insp-row">
+          <button id="cCenterH" class="insp-btn-sm">Center H</button>
+          <button id="cCenterV" class="insp-btn-sm">Center V</button>
+          <button id="cTopStart" class="insp-btn-sm">Top-Start</button>
+        </div>
+      </div>`;
   }
 
   private buildHtml(opts: {
@@ -462,12 +734,36 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       )
       .join('');
 
-    const deviceOptions = (Object.keys(DEVICE_PRESETS) as PreviewDevicePreset[])
-      .map(
-        (key) =>
-          `<option value="${key}" ${this.devicePreset === key ? 'selected' : ''}>${escapeHtml(DEVICE_PRESETS[key].label)}</option>`
-      )
+    const categories: { id: DeviceCategory; title: string }[] = [
+      { id: 'phone', title: 'Phones' },
+      { id: 'foldable', title: 'Foldables' },
+      { id: 'tablet', title: 'Tablets' },
+      { id: 'tv', title: 'Android TV' },
+      { id: 'watch', title: 'Wear OS Watches' },
+    ];
+    const deviceOptions = categories
+      .map((cat) => {
+        const items = (Object.keys(DEVICE_PRESETS) as PreviewDevicePreset[])
+          .filter((key) => DEVICE_PRESETS[key].category === cat.id)
+          .map(
+            (key) =>
+              `<option value="${key}" ${this.devicePreset === key ? 'selected' : ''}>${escapeHtml(DEVICE_PRESETS[key].label)}</option>`
+          )
+          .join('');
+        return `<optgroup label="${cat.title}">${items}</optgroup>`;
+      })
       .join('');
+
+    const showXmlDesigner = opts.mode === 'xml' && this.designMode && !this.deviceSnapshotDataUrl;
+    const selectedNode = showXmlDesigner ? this.findNodeByLine(opts.rootNode, this.selectedNodeLine) : undefined;
+    const shellClasses = [
+      'phone-shell',
+      dims.isRound ? 'device-round' : '',
+      dims.category === 'tv' ? 'device-tv' : '',
+      dims.category === 'tablet' ? 'device-tablet' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     const zoomPresets = [25, 50, 75, 100, 125, 150, 200];
     const zoomOptions = zoomPresets
@@ -710,6 +1006,136 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   .snapshot-wrap { width: 100%; height: 100%; background: #000; }
   .snapshot-img { width: 100%; height: auto; display: block; user-select: none; }
   .snapshot-img.interactive { cursor: crosshair; }
+  .designer-workspace {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .palette-panel {
+    width: 176px;
+    flex-shrink: 0;
+    background: var(--vscode-sideBar-background);
+    border-right: 1px solid var(--vscode-panel-border);
+    padding: 10px 8px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pal-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    opacity: 0.7;
+    margin: 6px 2px 2px;
+  }
+  .pal-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--vscode-panel-border);
+    background: var(--vscode-editor-background);
+    font-size: 12px;
+    cursor: grab;
+    user-select: none;
+  }
+  .pal-item:hover {
+    border-color: #3DDC84;
+    background: rgba(61, 220, 132, 0.08);
+  }
+  .inspector-panel {
+    width: 248px;
+    flex-shrink: 0;
+    background: var(--vscode-sideBar-background);
+    border-left: 1px solid var(--vscode-panel-border);
+    padding: 10px;
+    overflow-y: auto;
+    font-size: 12px;
+  }
+  .inspector-empty { opacity: 0.75; line-height: 1.5; }
+  .insp-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .insp-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+    margin-bottom: 8px;
+  }
+  .insp-kind { font-weight: 700; font-size: 13px; color: #3DDC84; }
+  .insp-line { font-size: 11px; opacity: 0.7; }
+  .insp-actions { display: flex; gap: 4px; }
+  .insp-actions button, .insp-btn-sm {
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .insp-actions button.danger { background: #932020; color: #fff; border-color: #c62828; }
+  .insp-btn-primary {
+    width: 100%;
+    margin-top: 6px;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    border: none;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .insp-section {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--vscode-panel-border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .insp-sec-title { font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: 0.75; }
+  .insp-sub { font-size: 11px; font-weight: 600; margin-top: 4px; opacity: 0.85; }
+  .insp-section label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    flex: 1;
+  }
+  .insp-section label.chk {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+  }
+  .insp-section input[type="text"],
+  .insp-section input[type="number"],
+  .insp-section select {
+    width: 100%;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 3px;
+    padding: 3px 5px;
+    font-size: 11px;
+  }
+  .insp-section input[type="color"] {
+    width: 100%;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--vscode-panel-border);
+    background: transparent;
+    cursor: pointer;
+  }
+  .insp-row { display: flex; gap: 6px; align-items: flex-end; }
+  .drop-hover { outline: 2px dashed #3DDC84 !important; background-color: rgba(61, 220, 132, 0.14) !important; }
+  .phone-shell.device-round { border-radius: 50%; border-width: 12px; }
+  .phone-shell.device-round .status-bar { justify-content: center; gap: 8px; font-size: 10px; }
+  .phone-shell.device-tv { border-radius: 10px; border-width: 10px; }
+  .phone-shell.device-tablet { border-radius: 20px; border-width: 10px; }
   ${nodeStyles.join('\n  ')}
 </style>
 </head>
@@ -725,29 +1151,59 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       <select id="zoomSelect" title="Zoom">${zoomOptions}</select>
       <button id="zoomInBtn" title="Zoom In">+</button>
     </span>
+    ${opts.mode === 'xml' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual XML Designer">🎨 Design</button>` : ''}
     <button id="refreshBtn" title="Refresh Preview">Refresh</button>
     <button id="streamBtn" class="${this.streaming ? 'streaming' : 'primary'}" title="Stream live Android device/emulator screen with touch input">${this.streaming ? '⏹ Stop Stream' : '▶ Live Stream'}</button>
     <button id="captureBtn" title="Take single device screenshot">Snapshot</button>
     ${this.deviceSnapshotDataUrl && !this.streaming ? '<button id="clearSnapBtn">Back to Layout</button>' : ''}
   </div>
-  <div class="canvas">
-    <div class="phone-shell">
-      ${
-        this.deviceSnapshotDataUrl
-          ? ''
-          : `<div class="status-bar"><span>9:41</span><span>${escapeHtml(dims.label)}</span></div>`
-      }
-      <div class="screen-body">${contentHtml}</div>
-      ${
-        this.streaming
-          ? `<div class="nav-bar-controls">
-              <button id="navBackBtn" title="Android Back">◀ Back</button>
-              <button id="navHomeBtn" title="Android Home">● Home</button>
-              <button id="navRecentsBtn" title="Recent Apps">■ Recents</button>
-            </div>`
-          : ''
-      }
+  <div class="designer-workspace">
+    ${
+      showXmlDesigner
+        ? `<aside class="palette-panel">
+            <div class="pal-title">Widgets</div>
+            <div class="pal-item" draggable="true" data-widget="TextView">𝐓 TextView</div>
+            <div class="pal-item" draggable="true" data-widget="Button">▭ Button</div>
+            <div class="pal-item" draggable="true" data-widget="EditText">✎ EditText</div>
+            <div class="pal-item" draggable="true" data-widget="ImageView">🖼 ImageView</div>
+            <div class="pal-item" draggable="true" data-widget="CheckBox">☑ CheckBox</div>
+            <div class="pal-item" draggable="true" data-widget="Switch">Toggle Switch</div>
+            <div class="pal-item" draggable="true" data-widget="ProgressBar">◌ ProgressBar</div>
+            <div class="pal-title">Layouts</div>
+            <div class="pal-item" draggable="true" data-widget="LinearLayout">☰ LinearLayout (V)</div>
+            <div class="pal-item" draggable="true" data-widget="LinearLayoutH">⫼ LinearLayout (H)</div>
+            <div class="pal-item" draggable="true" data-widget="ConstraintLayout">⊞ ConstraintLayout</div>
+            <div class="pal-item" draggable="true" data-widget="FrameLayout">▢ FrameLayout</div>
+            <div class="pal-item" draggable="true" data-widget="CardView">🃏 CardView</div>
+            <div class="pal-item" draggable="true" data-widget="ScrollView">↕ ScrollView</div>
+            <div class="pal-item" draggable="true" data-widget="RecyclerView">≣ RecyclerView</div>
+          </aside>`
+        : ''
+    }
+    <div class="canvas">
+      <div class="${shellClasses}">
+        ${
+          this.deviceSnapshotDataUrl
+            ? ''
+            : `<div class="status-bar"><span>9:41</span><span>${escapeHtml(dims.label)}</span></div>`
+        }
+        <div class="screen-body" id="screenBody">${contentHtml}</div>
+        ${
+          this.streaming
+            ? `<div class="nav-bar-controls">
+                <button id="navBackBtn" title="Android Back">◀ Back</button>
+                <button id="navHomeBtn" title="Android Home">● Home</button>
+                <button id="navRecentsBtn" title="Recent Apps">■ Recents</button>
+              </div>`
+            : ''
+        }
+      </div>
     </div>
+    ${
+      showXmlDesigner
+        ? `<aside class="inspector-panel">${this.renderInspectorPanel(selectedNode)}</aside>`
+        : ''
+    }
   </div>
   <script nonce="${opts.nonce}">
     const vscode = acquireVsCodeApi();
@@ -772,6 +1228,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     document.getElementById('zoomSelect')?.addEventListener('change', (e) => {
       vscode.postMessage({ type: 'setZoom', zoom: Number(e.target.value) });
     });
+    document.getElementById('designBtn')?.addEventListener('click', () => {
+      vscode.postMessage({ type: 'toggleDesignMode' });
+    });
     document.getElementById('refreshBtn')?.addEventListener('click', () => {
       vscode.postMessage({ type: 'refresh' });
     });
@@ -794,14 +1253,180 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       vscode.postMessage({ type: 'keyDevice', keyCode: 187 });
     });
 
+    const isDesignMode = ${showXmlDesigner ? 'true' : 'false'};
+    const selectedLine = ${this.selectedNodeLine ?? 'null'};
+
     document.querySelectorAll('[data-line]').forEach((el) => {
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         document.querySelectorAll('.selected-node').forEach((n) => n.classList.remove('selected-node'));
         el.classList.add('selected-node');
-        vscode.postMessage({ type: 'jumpToLine', line: Number(el.getAttribute('data-line')) });
+        const line = Number(el.getAttribute('data-line'));
+        if (isDesignMode) {
+          vscode.postMessage({ type: 'selectNode', line });
+        } else {
+          vscode.postMessage({ type: 'jumpToLine', line });
+        }
       });
     });
+
+    if (isDesignMode) {
+      let draggedWidget = null;
+      let draggedNodeLine = null;
+      let dragStartPos = null;
+
+      document.querySelectorAll('.pal-item[data-widget]').forEach((item) => {
+        item.addEventListener('dragstart', (ev) => {
+          draggedWidget = item.getAttribute('data-widget');
+          draggedNodeLine = null;
+          if (ev.dataTransfer) {
+            ev.dataTransfer.setData('text/plain', draggedWidget || '');
+            ev.dataTransfer.effectAllowed = 'copy';
+          }
+        });
+        item.addEventListener('dblclick', () => {
+          const w = item.getAttribute('data-widget');
+          if (w) vscode.postMessage({ type: 'xmlInsertWidget', widgetType: w, targetLine: selectedLine ?? undefined });
+        });
+      });
+
+      document.querySelectorAll('.android-node[data-line]').forEach((nodeEl) => {
+        nodeEl.setAttribute('draggable', 'true');
+        nodeEl.addEventListener('dragstart', (ev) => {
+          ev.stopPropagation();
+          draggedWidget = null;
+          draggedNodeLine = Number(nodeEl.getAttribute('data-line'));
+          dragStartPos = { x: ev.clientX, y: ev.clientY };
+          if (ev.dataTransfer) {
+            ev.dataTransfer.setData('text/plain', String(draggedNodeLine));
+            ev.dataTransfer.effectAllowed = 'move';
+          }
+        });
+      });
+
+      const dropTargets = [document.getElementById('screenBody'), ...Array.from(document.querySelectorAll('.android-node[data-line]'))].filter(Boolean);
+      dropTargets.forEach((target) => {
+        target.addEventListener('dragover', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          target.classList.add('drop-hover');
+        });
+        target.addEventListener('dragleave', (ev) => {
+          ev.stopPropagation();
+          target.classList.remove('drop-hover');
+        });
+        target.addEventListener('drop', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          target.classList.remove('drop-hover');
+          const rect = target.getBoundingClientRect();
+          const dropX = Math.max(0, Math.round(ev.clientX - rect.left));
+          const dropY = Math.max(0, Math.round(ev.clientY - rect.top));
+          if (draggedWidget) {
+            const targetLine = target.getAttribute('data-line') ? Number(target.getAttribute('data-line')) : undefined;
+            vscode.postMessage({ type: 'xmlInsertWidget', widgetType: draggedWidget, targetLine, dropX, dropY });
+            draggedWidget = null;
+          } else if (draggedNodeLine && dragStartPos) {
+            const parentRect = (target.closest('.node-ConstraintLayout') || document.getElementById('screenBody'))?.getBoundingClientRect();
+            if (parentRect) {
+              const mx = Math.max(0, Math.round(ev.clientX - parentRect.left - 24));
+              const my = Math.max(0, Math.round(ev.clientY - parentRect.top - 16));
+              vscode.postMessage({
+                type: 'xmlUpdateAttrs',
+                nodeLine: draggedNodeLine,
+                updates: {
+                  'android:layout_marginStart': mx + 'dp',
+                  'android:layout_marginTop': my + 'dp',
+                  'app:layout_constraintStart_toStartOf': 'parent',
+                  'app:layout_constraintTop_toTopOf': 'parent',
+                },
+              });
+            }
+            draggedNodeLine = null;
+            dragStartPos = null;
+          }
+        });
+      });
+
+      const sendAttr = (updates) => {
+        if (!selectedLine) return;
+        vscode.postMessage({ type: 'xmlUpdateAttrs', nodeLine: selectedLine, updates });
+      };
+      document.getElementById('attrText')?.addEventListener('change', (e) => sendAttr({ 'android:text': e.target.value }));
+      document.getElementById('attrHint')?.addEventListener('change', (e) => sendAttr({ 'android:hint': e.target.value }));
+      document.getElementById('attrWidthPreset')?.addEventListener('change', (e) => {
+        if (e.target.value !== 'custom') sendAttr({ 'android:layout_width': e.target.value });
+      });
+      document.getElementById('attrWidthCustom')?.addEventListener('change', (e) => sendAttr({ 'android:layout_width': e.target.value }));
+      document.getElementById('attrHeightPreset')?.addEventListener('change', (e) => {
+        if (e.target.value !== 'custom') sendAttr({ 'android:layout_height': e.target.value });
+      });
+      document.getElementById('attrHeightCustom')?.addEventListener('change', (e) => sendAttr({ 'android:layout_height': e.target.value }));
+      document.getElementById('attrTextSize')?.addEventListener('change', (e) => sendAttr({ 'android:textSize': e.target.value ? e.target.value + 'sp' : '' }));
+      document.getElementById('attrTextColor')?.addEventListener('change', (e) => sendAttr({ 'android:textColor': e.target.value }));
+
+      const updateTextStyle = () => {
+        const b = document.getElementById('attrBold')?.checked;
+        const it = document.getElementById('attrItalic')?.checked;
+        const val = b && it ? 'bold|italic' : b ? 'bold' : it ? 'italic' : '';
+        sendAttr({ 'android:textStyle': val });
+      };
+      document.getElementById('attrBold')?.addEventListener('change', updateTextStyle);
+      document.getElementById('attrItalic')?.addEventListener('change', updateTextStyle);
+      document.getElementById('attrGravity')?.addEventListener('change', (e) => sendAttr({ 'android:gravity': e.target.value }));
+      document.getElementById('attrPadding')?.addEventListener('change', (e) => sendAttr({ 'android:padding': e.target.value ? e.target.value + 'dp' : '' }));
+      document.getElementById('attrMarginStart')?.addEventListener('change', (e) => sendAttr({ 'android:layout_marginStart': e.target.value ? e.target.value + 'dp' : '' }));
+      document.getElementById('attrMarginTop')?.addEventListener('change', (e) => sendAttr({ 'android:layout_marginTop': e.target.value ? e.target.value + 'dp' : '' }));
+      document.getElementById('attrMarginEnd')?.addEventListener('change', (e) => sendAttr({ 'android:layout_marginEnd': e.target.value ? e.target.value + 'dp' : '' }));
+      document.getElementById('attrMarginBottom')?.addEventListener('change', (e) => sendAttr({ 'android:layout_marginBottom': e.target.value ? e.target.value + 'dp' : '' }));
+      document.getElementById('applySolidBgBtn')?.addEventListener('click', () => {
+        const c = document.getElementById('attrBgColor')?.value || '#6750A4';
+        sendAttr({ 'android:background': c, 'app:backgroundTint': c });
+      });
+      document.getElementById('clearBgBtn')?.addEventListener('click', () => {
+        sendAttr({ 'android:background': '', 'app:backgroundTint': '' });
+      });
+      document.getElementById('applyShapeBtn')?.addEventListener('click', () => {
+        if (!selectedLine) return;
+        vscode.postMessage({
+          type: 'xmlApplyShape',
+          nodeLine: selectedLine,
+          shapeType: document.getElementById('shapeType')?.value || 'rectangle',
+          fillColor: document.getElementById('shapeFill')?.value || '#6750A4',
+          cornerRadiusDp: Number(document.getElementById('shapeRadius')?.value || 12),
+          strokeWidthDp: Number(document.getElementById('shapeStrokeW')?.value || 0),
+          strokeColor: document.getElementById('shapeStrokeC')?.value || '#1D1B20',
+        });
+      });
+      document.getElementById('cCenterH')?.addEventListener('click', () => sendAttr({
+        'app:layout_constraintStart_toStartOf': 'parent',
+        'app:layout_constraintEnd_toEndOf': 'parent',
+        'android:layout_marginStart': '',
+      }));
+      document.getElementById('cCenterV')?.addEventListener('click', () => sendAttr({
+        'app:layout_constraintTop_toTopOf': 'parent',
+        'app:layout_constraintBottom_toBottomOf': 'parent',
+        'android:layout_marginTop': '',
+      }));
+      document.getElementById('cTopStart')?.addEventListener('click', () => sendAttr({
+        'app:layout_constraintStart_toStartOf': 'parent',
+        'app:layout_constraintTop_toTopOf': 'parent',
+        'app:layout_constraintEnd_toEndOf': '',
+        'app:layout_constraintBottom_toBottomOf': '',
+      }));
+      document.getElementById('inspMoveUp')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'xmlMoveNode', nodeLine: selectedLine, direction: 'up' });
+      });
+      document.getElementById('inspMoveDown')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'xmlMoveNode', nodeLine: selectedLine, direction: 'down' });
+      });
+      document.getElementById('inspDup')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'xmlDuplicateNode', nodeLine: selectedLine });
+      });
+      document.getElementById('inspDel')?.addEventListener('click', () => {
+        if (selectedLine) vscode.postMessage({ type: 'xmlDeleteNode', nodeLine: selectedLine });
+      });
+    }
 
     const streamImg = document.getElementById('streamImg');
     if (streamImg && streamImg.classList.contains('interactive')) {
@@ -858,6 +1483,16 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     if (node.attrs.paddingRight) styles.push(`padding-right: ${cssVal(node.attrs.paddingRight)}`);
     if (node.attrs.paddingTop) styles.push(`padding-top: ${cssVal(node.attrs.paddingTop)}`);
     if (node.attrs.paddingBottom) styles.push(`padding-bottom: ${cssVal(node.attrs.paddingBottom)}`);
+    if (node.attrs.margin) styles.push(`margin: ${cssVal(node.attrs.margin)}`);
+    if (node.attrs.marginLeft) styles.push(`margin-left: ${cssVal(node.attrs.marginLeft)}`);
+    if (node.attrs.marginTop) styles.push(`margin-top: ${cssVal(node.attrs.marginTop)}`);
+    if (node.attrs.marginRight) styles.push(`margin-right: ${cssVal(node.attrs.marginRight)}`);
+    if (node.attrs.marginBottom) styles.push(`margin-bottom: ${cssVal(node.attrs.marginBottom)}`);
+    if (node.attrs.gravity === 'center') styles.push('text-align: center; justify-content: center; align-items: center');
+    else if (node.attrs.gravity === 'end' || node.attrs.gravity === 'right') styles.push('text-align: right; justify-content: flex-end');
+    if (node.attrs.layout_constraintStart_toStartOf === 'parent' && node.attrs.layout_constraintEnd_toEndOf === 'parent') {
+      styles.push('align-self: center');
+    }
     if (node.attrs.justifyContent) styles.push(`justify-content: ${node.attrs.justifyContent}`);
     if (node.attrs.alignItems) styles.push(`align-items: ${node.attrs.alignItems}`);
     if (node.attrs.alignSelf) styles.push(`align-self: ${node.attrs.alignSelf}`);
@@ -920,7 +1555,8 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       inner = escapeHtml(node.text);
     }
 
-    return `<div class="android-node node-${escapeHtml(node.kind)}${extraClass}" data-line="${node.line}" title="${escapeHtml(node.kind)} (line ${node.line})">${inner}${childrenHtml}</div>`;
+    const selectedCls = this.selectedNodeLine === node.line ? ' selected-node' : '';
+    return `<div class="android-node node-${escapeHtml(node.kind)}${extraClass}${selectedCls}" data-line="${node.line}" title="${escapeHtml(node.kind)} (line ${node.line})">${inner}${childrenHtml}</div>`;
   }
 }
 
