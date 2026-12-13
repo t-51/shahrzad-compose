@@ -24,6 +24,17 @@ interface ResolvedLspServer {
   command: string;
   args: string[];
   label: string;
+  isJetBrains?: boolean;
+}
+
+function isJetBrainsLspExecutable(filePath: string): boolean {
+  const base = path.basename(filePath).toLowerCase();
+  return (
+    base.includes('kotlin-lsp') ||
+    base.includes('kotlin-server') ||
+    base.includes('intellij-server') ||
+    base.includes('lsp-router')
+  );
 }
 
 const EXTERNAL_KOTLIN_LSP_EXTENSIONS = [
@@ -488,12 +499,13 @@ export class KotlinLspManager {
 
     // 1. Custom path
     if (cfg.kotlinLspCustomPath && fs.existsSync(cfg.kotlinLspCustomPath)) {
-      const isJetBrains = path.basename(cfg.kotlinLspCustomPath).includes('kotlin-lsp');
+      const isJetBrains = isJetBrainsLspExecutable(cfg.kotlinLspCustomPath);
       return {
         kind: 'custom',
         command: cfg.kotlinLspCustomPath,
         args: isJetBrains ? ['--stdio'] : [],
         label: path.basename(cfg.kotlinLspCustomPath),
+        isJetBrains,
       };
     }
 
@@ -555,8 +567,16 @@ export class KotlinLspManager {
     if (!fs.existsSync(base)) return [];
     const exeNames =
       process.platform === 'win32'
-        ? ['kotlin-lsp.bat', 'kotlin-lsp.exe', 'kotlin-lsp.cmd', 'kotlin-server.bat', 'kotlin-server.exe', 'kotlin-server.cmd']
-        : ['kotlin-lsp.sh', 'kotlin-lsp', 'kotlin-server.sh', 'kotlin-server'];
+        ? [
+            'intellij-server.exe',
+            'kotlin-lsp.exe',
+            'kotlin-server.exe',
+            'kotlin-lsp.bat',
+            'kotlin-lsp.cmd',
+            'kotlin-server.bat',
+            'kotlin-server.cmd',
+          ]
+        : ['intellij-server', 'kotlin-lsp.sh', 'kotlin-lsp', 'kotlin-server.sh', 'kotlin-server'];
     const results: string[] = [];
     const pushCandidates = (dir: string) => {
       for (const exe of exeNames) {
@@ -731,7 +751,7 @@ export class KotlinLspManager {
 
     try {
       await this.client.start();
-      if (server.kind === 'kls' || server.kind === 'custom') {
+      if (server.kind === 'kls' || (server.kind === 'custom' && !server.isJetBrains)) {
         await this.client.sendNotification('workspace/didChangeConfiguration', {
           settings: klsSettings,
         });
@@ -752,6 +772,39 @@ export class KotlinLspManager {
         label: 'Kotlin LSP: Error',
         detail: msg,
       });
+      if (server.kind === 'jetbrains-lsp' || server.isJetBrains) {
+        void vscode.window
+          .showErrorMessage(
+            `${server.label} failed to start (${msg}). On older CPUs without AVX/AVX2 (RocksDB crash), switch to fwcd/kotlin-language-server (kls).`,
+            'Switch to Kotlin Language Server (kls)',
+            'Show Output'
+          )
+          .then(async (choice) => {
+            if (choice === 'Switch to Kotlin Language Server (kls)') {
+              await vscode.workspace
+                .getConfiguration('androidStudio')
+                .update('kotlinLsp.mode', 'kls', vscode.ConfigurationTarget.Global);
+              await vscode.workspace
+                .getConfiguration('androidStudio')
+                .update('kotlinLsp.customPath', '', vscode.ConfigurationTarget.Global);
+              if (this.findManagedKls().every((p) => !fs.existsSync(p))) {
+                await vscode.window.withProgress(
+                  {
+                    location: vscode.ProgressLocation.Notification,
+                    title: 'Installing fwcd/kotlin-language-server...',
+                    cancellable: false,
+                  },
+                  async (progress) => {
+                    await this.downloadKls(progress);
+                  }
+                );
+              }
+              await this.restart();
+            } else if (choice === 'Show Output') {
+              this.outputChannel.show(true);
+            }
+          });
+      }
     }
   }
 
