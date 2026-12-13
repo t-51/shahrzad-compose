@@ -33,20 +33,20 @@ import groovy.json.JsonOutput
 
 gradle.projectsEvaluated {
     def rootProj = gradle.rootProject
-    rootProj.tasks.register("agDumpAndroidLspModel") {
-        doLast {
-            def variant = rootProj.findProperty("agLspVariant")?.toString() ?: "debug"
-            def outFileProp = rootProj.findProperty("agLspOutputFile")?.toString()
-            def modulesOut = []
+    def moduleResults = java.util.Collections.synchronizedList([])
+    def perProjectTasks = []
 
-            rootProj.allprojects.each { proj ->
-                def hasAndroidApp = proj.plugins.hasPlugin("com.android.application")
-                def hasAndroidLib = proj.plugins.hasPlugin("com.android.library")
-                def hasJavaOrKotlin = proj.plugins.hasPlugin("java") || proj.plugins.hasPlugin("org.jetbrains.kotlin.jvm")
-                if (!hasAndroidApp && !hasAndroidLib && !hasJavaOrKotlin) {
-                    return
-                }
+    rootProj.allprojects.each { proj ->
+        def hasAndroidApp = proj.plugins.hasPlugin("com.android.application")
+        def hasAndroidLib = proj.plugins.hasPlugin("com.android.library")
+        def hasJavaOrKotlin = proj.plugins.hasPlugin("java") || proj.plugins.hasPlugin("org.jetbrains.kotlin.jvm")
+        if (!hasAndroidApp && !hasAndroidLib && !hasJavaOrKotlin) {
+            return
+        }
 
+        def modTask = proj.tasks.register("agDumpAndroidLspModuleModel") {
+            doLast {
+                def variant = rootProj.findProperty("agLspVariant")?.toString() ?: "debug"
                 def sourceRoots = []
                 def addSourceRoot = { File f, boolean isTest ->
                     if (f != null && f.exists()) {
@@ -178,13 +178,16 @@ gradle.projectsEvaluated {
                     }
                     try {
                         cfg.dependencies.withType(org.gradle.api.artifacts.ProjectDependency).each { dep ->
-                            moduleDeps.add(dep.dependencyProject.path.replaceFirst("^:", ""))
+                            def depPath = dep.hasProperty("dependencyProject") ? dep.dependencyProject.path : dep.path
+                            if (depPath != null) {
+                                moduleDeps.add(depPath.replaceFirst("^:", ""))
+                            }
                         }
                     } catch (Throwable ignored) {}
                 }
 
                 def modName = proj.path == ":" ? proj.name : proj.path.replaceFirst("^:", "")
-                modulesOut.add([
+                moduleResults.add([
                     name: modName,
                     gradlePath: proj.path,
                     dir: proj.projectDir.absolutePath,
@@ -199,8 +202,16 @@ gradle.projectsEvaluated {
                     jvmTarget: "17"
                 ])
             }
+        }
+        perProjectTasks.add(modTask)
+    }
 
-            def json = JsonOutput.prettyPrint(JsonOutput.toJson([modules: modulesOut]))
+    rootProj.tasks.register("agDumpAndroidLspModel") {
+        dependsOn(perProjectTasks)
+        doLast {
+            def outFileProp = rootProj.findProperty("agLspOutputFile")?.toString()
+            def sorted = moduleResults.sort { a, b -> (a.gradlePath ?: "") <=> (b.gradlePath ?: "") }
+            def json = JsonOutput.prettyPrint(JsonOutput.toJson([modules: sorted]))
             if (outFileProp) {
                 def outFile = new File(outFileProp)
                 outFile.parentFile?.mkdirs()
