@@ -35,6 +35,7 @@ import { DeviceFileExplorerTreeProvider, DeviceFileNode } from './views/deviceFi
 import { DevicesTreeProvider, DeviceTreeItem } from './views/devicesTree';
 import { GradleTasksTreeProvider, GradleTreeItem } from './views/gradleTasksTree';
 import { LogcatViewProvider } from './views/logcatViewProvider';
+import { BuildReleaseWebview } from './views/buildReleaseWebview';
 import { SdkManagerWebview } from './views/sdkManagerWebview';
 import { showAndroidSdkMenu } from './views/sdkPickerMenu';
 import { runNewComponentWizard } from './wizards/componentGenerator';
@@ -59,6 +60,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onInstalled: async () => {
       await syncProject();
       await refreshDevices();
+    },
+  });
+  const buildReleaseWebview = new BuildReleaseWebview(state, gradle, adb, {
+    globalStorageDir: context.globalStorageUri.fsPath,
+    onProjectChanged: async () => {
+      await syncProject();
+      await lspManager.syncAndroidWorkspace(true);
+      buildReleaseWebview.refresh();
     },
   });
   const statusBar = new StatusBarManager(state);
@@ -601,6 +610,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     vscode.commands.registerCommand('androidStudio.openSdkManager', async () => {
       await sdkManagerWebview.open();
+    }),
+
+    vscode.commands.registerCommand('androidStudio.openBuildReleaseCenter', async () => {
+      await buildReleaseWebview.open();
     }),
 
     vscode.commands.registerCommand('androidStudio.installAndroidSdk', async () => {

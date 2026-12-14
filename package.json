@@ -46,6 +46,7 @@
     "onCommand:androidStudio.openLogcat",
     "onCommand:androidStudio.openPreview",
     "onCommand:androidStudio.openSdkManager",
+    "onCommand:androidStudio.openBuildReleaseCenter",
     "onCommand:androidStudio.installAndroidSdk",
     "onCommand:androidStudio.installJdk21",
     "onDebugResolve:android-kotlin",
@@ -525,6 +526,12 @@
         "command": "androidStudio.openDeviceFile",
         "title": "Open Device File",
         "category": "Android Studio"
+      },
+      {
+        "command": "androidStudio.openBuildReleaseCenter",
+        "title": "Open Toolchain, Build & Release Center",
+        "category": "Android Studio",
+        "icon": "$(package)"
       }
     ],
     "menus": {
@@ -598,6 +605,11 @@
           "command": "androidStudio.syncKotlinLsp",
           "when": "view == androidStudio.gradle",
           "group": "navigation@7"
+        },
+        {
+          "command": "androidStudio.openBuildReleaseCenter",
+          "when": "view == androidStudio.gradle",
+          "group": "navigation@8"
         },
         {
           "command": "androidStudio.refreshDeviceFiles",
