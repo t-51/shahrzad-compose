@@ -868,3 +868,131 @@ export function moveComposeNode(source: string, nodeLine: number, direction: 'up
 
   return source.slice(0, a.callStart) + sliceB + between + sliceA + source.slice(b.callEnd);
 }
+
+export function repositionComposeNode(
+  source: string,
+  draggedLine: number,
+  targetLine: number | undefined,
+  placement: 'before' | 'after' | 'inside' = 'after'
+): string {
+  const spans = scanComposeCalls(source);
+  const dragged = spans.find((s) => s.line === draggedLine);
+  if (!dragged) return source;
+
+  const target = targetLine !== undefined ? spans.find((s) => s.line === targetLine) : undefined;
+  if (target) {
+    if (target.line === dragged.line) return source;
+    if (target.callStart >= dragged.callStart && target.callEnd <= dragged.callEnd) {
+      return source;
+    }
+  }
+
+  const actualEnd = (s: ComposeCallSpan): number =>
+    s.lambdaEnd !== undefined ? s.lambdaEnd : s.argsEnd !== -1 ? s.argsEnd : s.callEnd;
+
+  let insertPos: number;
+  let targetIndent: string;
+  let effectivePlacement: 'before' | 'after' | 'inside';
+
+  if (
+    target &&
+    placement === 'inside' &&
+    COMPOSE_CONTAINERS.has(target.callee) &&
+    target.lambdaStart !== undefined &&
+    target.lambdaEnd !== undefined
+  ) {
+    insertPos = target.lambdaEnd - 1;
+    targetIndent = getIndentAt(source, target.callStart) + '    ';
+    effectivePlacement = 'inside';
+  } else if (target) {
+    targetIndent = getIndentAt(source, target.callStart);
+    if (placement === 'before') {
+      let lineStart = target.callStart;
+      while (lineStart > 0 && (source[lineStart - 1] === ' ' || source[lineStart - 1] === '\t')) {
+        lineStart--;
+      }
+      insertPos = lineStart;
+      effectivePlacement = 'before';
+    } else {
+      insertPos = actualEnd(target);
+      effectivePlacement = 'after';
+    }
+  } else {
+    const rootContainer =
+      spans.find(
+        (s) =>
+          COMPOSE_CONTAINERS.has(s.callee) &&
+          s.lambdaStart !== undefined &&
+          s.lambdaEnd !== undefined &&
+          s.callStart <= dragged.callStart &&
+          s.callEnd >= dragged.callEnd
+      ) ??
+      spans.find(
+        (s) =>
+          COMPOSE_CONTAINERS.has(s.callee) &&
+          s.lambdaStart !== undefined &&
+          s.lambdaEnd !== undefined
+      );
+    if (!rootContainer || rootContainer.lambdaEnd === undefined || rootContainer.line === dragged.line) {
+      return source;
+    }
+    insertPos = rootContainer.lambdaEnd - 1;
+    targetIndent = getIndentAt(source, rootContainer.callStart) + '    ';
+    effectivePlacement = 'inside';
+  }
+
+  const draggedEnd = actualEnd(dragged);
+  const oldIndent = getIndentAt(source, dragged.callStart);
+  const rawSnippet = source.slice(dragged.callStart, draggedEnd);
+  const reindented = rawSnippet
+    .split(/\r?\n/)
+    .map((ln, idx) => {
+      if (idx === 0) return ln;
+      if (oldIndent && ln.startsWith(oldIndent)) {
+        return targetIndent + ln.slice(oldIndent.length);
+      }
+      return ln;
+    })
+    .join('\n');
+
+  let removeStart = dragged.callStart;
+  while (removeStart > 0 && (source[removeStart - 1] === ' ' || source[removeStart - 1] === '\t')) {
+    removeStart--;
+  }
+  let removeEnd = draggedEnd;
+  if (source[removeEnd] === '\r') removeEnd++;
+  if (source[removeEnd] === '\n') removeEnd++;
+
+  let insertedBlock: string;
+  if (effectivePlacement === 'before') {
+    insertedBlock = `${targetIndent}${reindented}\n`;
+  } else if (effectivePlacement === 'after') {
+    insertedBlock = `\n${targetIndent}${reindented}`;
+  } else {
+    const lineStartBeforeClose = source.lastIndexOf('\n', Math.max(0, insertPos - 1)) + 1;
+    if (source.slice(lineStartBeforeClose, insertPos).trim().length === 0) {
+      insertPos = lineStartBeforeClose;
+      insertedBlock = `${targetIndent}${reindented}\n`;
+    } else {
+      insertedBlock = `\n${targetIndent}${reindented}\n`;
+    }
+  }
+
+  if (insertPos <= removeStart) {
+    return (
+      source.slice(0, insertPos) +
+      insertedBlock +
+      source.slice(insertPos, removeStart) +
+      source.slice(removeEnd)
+    );
+  }
+  if (insertPos >= removeEnd) {
+    return (
+      source.slice(0, removeStart) +
+      source.slice(removeEnd, insertPos) +
+      insertedBlock +
+      source.slice(insertPos)
+    );
+  }
+  return source;
+}

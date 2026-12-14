@@ -11,6 +11,7 @@ import {
   duplicateComposeNode,
   insertComposeWidget,
   moveComposeNode,
+  repositionComposeNode,
   updateComposeNode,
 } from './composeMutator';
 import { ComposePreviewDefinition, parseComposePreviews } from './composePreviewParser';
@@ -412,6 +413,17 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         const direction = msg.direction === 'up' ? 'up' : 'down';
         if (!nodeLine) return;
         await this.applyComposeMutation((kt) => moveComposeNode(kt, nodeLine, direction));
+        break;
+      }
+      case 'composeRepositionNode': {
+        const draggedLine = Number(msg.draggedLine ?? 0);
+        const targetLine = msg.targetLine !== undefined ? Number(msg.targetLine) : undefined;
+        const placement =
+          msg.placement === 'before' || msg.placement === 'inside' ? msg.placement : 'after';
+        if (!draggedLine) return;
+        await this.applyComposeMutation((kt) =>
+          repositionComposeNode(kt, draggedLine, targetLine, placement)
+        );
         break;
       }
     }
@@ -1305,6 +1317,8 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   }
   .insp-row { display: flex; gap: 6px; align-items: flex-end; }
   .drop-hover { outline: 2px dashed #3DDC84 !important; background-color: rgba(61, 220, 132, 0.14) !important; }
+  .drop-before { box-shadow: inset 0 3px 0 0 #3DDC84 !important; }
+  .drop-after { box-shadow: inset 0 -3px 0 0 #3DDC84 !important; }
   .phone-shell.device-round { border-radius: 50%; border-width: 12px; }
   .phone-shell.device-round .status-bar { justify-content: center; gap: 8px; font-size: 10px; }
   .phone-shell.device-tv { border-radius: 10px; border-width: 10px; }
@@ -1502,21 +1516,59 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         });
       });
 
+      const composeContainers = new Set([
+        'Column', 'Row', 'Box', 'Card', 'ElevatedCard', 'OutlinedCard',
+        'Surface', 'Scaffold', 'LazyColumn', 'LazyRow'
+      ]);
+      const getComposeDropPlacement = (target, ev) => {
+        const targetLineAttr = target.getAttribute('data-line');
+        if (!targetLineAttr) return 'inside';
+        const rect = target.getBoundingClientRect();
+        const isContainer = Array.from(target.classList).some(
+          (c) => c.startsWith('node-') && composeContainers.has(c.slice(5))
+        );
+        const relY = rect.height > 0 ? (ev.clientY - rect.top) / rect.height : 0.5;
+        if (isContainer) {
+          const hasChildNodes = target.querySelector('.android-node[data-line]') !== null;
+          if (!hasChildNodes || (relY >= 0.25 && relY <= 0.75)) {
+            return 'inside';
+          }
+        }
+        const parentRow = target.parentElement?.classList.contains('node-Row');
+        if (parentRow && rect.width > 0) {
+          return (ev.clientX - rect.left) < rect.width / 2 ? 'before' : 'after';
+        }
+        return relY < 0.5 ? 'before' : 'after';
+      };
+      const clearDropClasses = (el) => {
+        el.classList.remove('drop-hover', 'drop-before', 'drop-after');
+      };
+
       const dropTargets = [document.getElementById('screenBody'), ...Array.from(document.querySelectorAll('.android-node[data-line]'))].filter(Boolean);
       dropTargets.forEach((target) => {
         target.addEventListener('dragover', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          target.classList.add('drop-hover');
+          clearDropClasses(target);
+          if (isComposeMode && draggedNodeLine) {
+            const targetLine = target.getAttribute('data-line') ? Number(target.getAttribute('data-line')) : undefined;
+            if (targetLine === draggedNodeLine) return;
+            const placement = getComposeDropPlacement(target, ev);
+            if (placement === 'before') target.classList.add('drop-before');
+            else if (placement === 'after') target.classList.add('drop-after');
+            else target.classList.add('drop-hover');
+          } else {
+            target.classList.add('drop-hover');
+          }
         });
         target.addEventListener('dragleave', (ev) => {
           ev.stopPropagation();
-          target.classList.remove('drop-hover');
+          clearDropClasses(target);
         });
         target.addEventListener('drop', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          target.classList.remove('drop-hover');
+          clearDropClasses(target);
           const rect = target.getBoundingClientRect();
           const dropX = Math.max(0, Math.round(ev.clientX - rect.left));
           const dropY = Math.max(0, Math.round(ev.clientY - rect.top));
@@ -1530,6 +1582,19 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
               dropY,
             });
             draggedWidget = null;
+          } else if (draggedNodeLine && isComposeMode) {
+            const targetLine = target.getAttribute('data-line') ? Number(target.getAttribute('data-line')) : undefined;
+            if (targetLine !== draggedNodeLine) {
+              const placement = getComposeDropPlacement(target, ev);
+              vscode.postMessage({
+                type: 'composeRepositionNode',
+                draggedLine: draggedNodeLine,
+                targetLine,
+                placement,
+              });
+            }
+            draggedNodeLine = null;
+            dragStartPos = null;
           } else if (draggedNodeLine && dragStartPos && !isComposeMode) {
             const parentRect = (target.closest('.node-ConstraintLayout') || document.getElementById('screenBody'))?.getBoundingClientRect();
             if (parentRect) {
