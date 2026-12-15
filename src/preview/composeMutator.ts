@@ -306,31 +306,43 @@ function buildComposeWidgetSnippet(widgetType: string, indent: string): { code: 
 export function insertComposeWidget(
   source: string,
   targetLine: number | undefined,
-  widgetType: string
+  widgetType: string,
+  placement: 'before' | 'after' | 'inside' = 'inside',
+  alignCenter = false
 ): string {
   const spans = scanComposeCalls(source);
+  const clicked = targetLine !== undefined ? findSpanAtLine(source, targetLine) : undefined;
   let container: ComposeCallSpan | undefined;
 
-  if (targetLine !== undefined) {
-    const clicked = findSpanAtLine(source, targetLine);
-    if (clicked) {
-      if (COMPOSE_CONTAINERS.has(clicked.callee) && clicked.lambdaStart !== undefined) {
-        container = clicked;
+  if (clicked) {
+    if (COMPOSE_CONTAINERS.has(clicked.callee) && clicked.lambdaStart !== undefined && placement === 'inside') {
+      container = clicked;
+    } else if (placement === 'before' || placement === 'after') {
+      const targetIndent = getIndentAt(source, clicked.callStart);
+      const { code, imports } = buildComposeWidgetSnippet(widgetType, targetIndent);
+      const actualTargetEnd = clicked.lambdaEnd ?? (clicked.argsEnd !== -1 ? clicked.argsEnd : clicked.callEnd);
+      if (placement === 'before') {
+        let lineStart = clicked.callStart;
+        while (lineStart > 0 && (source[lineStart - 1] === ' ' || source[lineStart - 1] === '\t')) lineStart--;
+        const nextSource = source.slice(0, lineStart) + `${targetIndent}${code}\n` + source.slice(lineStart);
+        return ensureComposeImports(nextSource, imports);
       } else {
-        // Find innermost container enclosing clicked
-        const enclosing = spans
-          .filter(
-            (s) =>
-              COMPOSE_CONTAINERS.has(s.callee) &&
-              s.lambdaStart !== undefined &&
-              s.lambdaEnd !== undefined &&
-              s.lambdaStart < clicked.callStart &&
-              s.lambdaEnd > clicked.callEnd
-          )
-          .sort((a, b) => a.callStart - b.callStart)
-          .pop();
-        container = enclosing;
+        const nextSource = source.slice(0, actualTargetEnd) + `\n${targetIndent}${code}` + source.slice(actualTargetEnd);
+        return ensureComposeImports(nextSource, imports);
       }
+    } else {
+      const enclosing = spans
+        .filter(
+          (s) =>
+            COMPOSE_CONTAINERS.has(s.callee) &&
+            s.lambdaStart !== undefined &&
+            s.lambdaEnd !== undefined &&
+            s.lambdaStart < clicked.callStart &&
+            s.lambdaEnd > clicked.callEnd
+        )
+        .sort((a, b) => a.callStart - b.callStart)
+        .pop();
+      container = enclosing;
     }
   }
 
@@ -347,7 +359,21 @@ export function insertComposeWidget(
 
   const baseIndent = getIndentAt(source, container.callStart);
   const childIndent = `${baseIndent}    `;
-  const { code, imports } = buildComposeWidgetSnippet(widgetType, childIndent);
+  const built = buildComposeWidgetSnippet(widgetType, childIndent);
+  let code = built.code;
+  const imports = [...built.imports];
+
+  if (alignCenter && (container.callee === 'Box' || container.callee === 'Column')) {
+    const alignExpr = container.callee === 'Box' ? 'Alignment.Center' : 'Alignment.CenterHorizontally';
+    if (!code.includes('.align(')) {
+      if (code.includes('modifier = Modifier')) {
+        code = code.replace('modifier = Modifier', `modifier = Modifier.align(${alignExpr})`);
+      } else if (code.includes('(')) {
+        code = code.replace('(', `(modifier = Modifier.align(${alignExpr}), `);
+      }
+      imports.push('Modifier', 'Alignment');
+    }
+  }
 
   const insertPos = container.lambdaEnd - 1;
   const beforeClose = source.slice(0, insertPos);

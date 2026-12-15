@@ -397,7 +397,12 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       case 'composeInsertWidget': {
         const widgetType = String(msg.widgetType ?? 'Text');
         const targetLine = msg.targetLine !== undefined ? Number(msg.targetLine) : undefined;
-        await this.applyComposeMutation((kt) => insertComposeWidget(kt, targetLine, widgetType));
+        const placement =
+          msg.placement === 'before' || msg.placement === 'after' ? msg.placement : 'inside';
+        const alignCenter = Boolean(msg.alignCenter);
+        await this.applyComposeMutation((kt) =>
+          insertComposeWidget(kt, targetLine, widgetType, placement, alignCenter)
+        );
         break;
       }
       case 'composeUpdateAttrs': {
@@ -1127,7 +1132,19 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   }
   .node-LinearLayout { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   .node-RowLayout { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .node-FrameLayout, .node-ConstraintLayout, .node-RelativeLayout { display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .node-FrameLayout {
+    display: grid;
+    grid-template-areas: "stack";
+    align-content: start;
+    justify-items: start;
+    align-items: start;
+    position: relative;
+  }
+  .node-FrameLayout > .android-node {
+    grid-area: stack;
+  }
+  .node-ConstraintLayout, .node-RelativeLayout { display: flex; flex-direction: column; gap: 6px; position: relative; }
+  ${this.designMode ? `.node-LinearLayout, .node-RowLayout, .node-FrameLayout, .node-CardView { min-height: 36px; padding: 8px; outline: 1px dotted rgba(61, 220, 132, 0.35); }` : ''}
   .node-ScrollView, .node-NestedScrollView { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
   .node-CardView {
     background: ${surfaceVariant};
@@ -1617,7 +1634,8 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
 
       const composeContainers = new Set([
         'Column', 'Row', 'Box', 'Card', 'ElevatedCard', 'OutlinedCard',
-        'Surface', 'Scaffold', 'LazyColumn', 'LazyRow'
+        'Surface', 'Scaffold', 'LazyColumn', 'LazyRow',
+        'LinearLayout', 'RowLayout', 'FrameLayout', 'CardView', 'ScrollView', 'NestedScrollView'
       ]);
       const getComposeDropPlacement = (target, ev) => {
         const targetLineAttr = target.getAttribute('data-line');
@@ -1629,15 +1647,22 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         const relY = rect.height > 0 ? (ev.clientY - rect.top) / rect.height : 0.5;
         if (isContainer) {
           const hasChildNodes = target.querySelector('.android-node[data-line]') !== null;
-          if (!hasChildNodes || (relY >= 0.25 && relY <= 0.75)) {
+          if (!hasChildNodes || (relY >= 0.2 && relY <= 0.8) || ev.altKey || ev.shiftKey) {
             return 'inside';
           }
         }
-        const parentRow = target.parentElement?.classList.contains('node-Row');
+        const parentRow = target.parentElement?.classList.contains('node-Row') || target.parentElement?.classList.contains('node-RowLayout');
         if (parentRow && rect.width > 0) {
           return (ev.clientX - rect.left) < rect.width / 2 ? 'before' : 'after';
         }
         return relY < 0.5 ? 'before' : 'after';
+      };
+      const isCenterDrop = (target, ev) => {
+        const rect = target.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        const rx = (ev.clientX - rect.left) / rect.width;
+        const ry = (ev.clientY - rect.top) / rect.height;
+        return rx >= 0.33 && rx <= 0.67 && ry >= 0.25 && ry <= 0.75;
       };
       const clearDropClasses = (el) => {
         el.classList.remove('drop-hover', 'drop-before', 'drop-after');
@@ -1649,9 +1674,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
           ev.preventDefault();
           ev.stopPropagation();
           clearDropClasses(target);
-          if (isComposeMode && draggedNodeLine) {
+          if (isComposeMode && (draggedNodeLine || draggedWidget)) {
             const targetLine = target.getAttribute('data-line') ? Number(target.getAttribute('data-line')) : undefined;
-            if (targetLine === draggedNodeLine) return;
+            if (draggedNodeLine && targetLine === draggedNodeLine) return;
             const placement = getComposeDropPlacement(target, ev);
             if (placement === 'before') target.classList.add('drop-before');
             else if (placement === 'after') target.classList.add('drop-after');
@@ -1673,10 +1698,14 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
           const dropY = Math.max(0, Math.round(ev.clientY - rect.top));
           if (draggedWidget) {
             const targetLine = target.getAttribute('data-line') ? Number(target.getAttribute('data-line')) : undefined;
+            const placement = isComposeMode ? getComposeDropPlacement(target, ev) : 'inside';
+            const alignCenter = isComposeMode && placement === 'inside' && isCenterDrop(target, ev);
             vscode.postMessage({
               type: isComposeMode ? 'composeInsertWidget' : 'xmlInsertWidget',
               widgetType: draggedWidget,
               targetLine,
+              placement,
+              alignCenter,
               dropX,
               dropY,
             });
@@ -1958,7 +1987,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       inner = node.attrs.iconLabel
         ? `★ ${escapeHtml(node.attrs.iconLabel)}`
         : node.attrs.src
-          ? escapeHtml(node.attrs.src.replace('@drawable/', ''))
+          ? this.resolveDrawableHtml(node.attrs.src, node.text || 'Image')
           : 'Image';
     } else if (node.kind === 'Switch' || node.kind === 'CheckBox') {
       const box = node.kind === 'Switch' ? '[●]' : '[✓]';
@@ -1971,6 +2000,106 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
 
     const selectedCls = this.selectedNodeLine === node.line ? ' selected-node' : '';
     return `<div class="android-node node-${escapeHtml(node.kind)}${extraClass}${selectedCls}" data-line="${node.line}" title="${escapeHtml(node.kind)} (line ${node.line})">${inner}${childrenHtml}</div>`;
+  }
+
+  private resolveDrawableHtml(srcRef: string, altText: string): string {
+    const cleanName = srcRef.replace(/^@(?:drawable|mipmap)\//, '').trim();
+    if (!cleanName) return 'Image';
+
+    const resDirs: string[] = [];
+    if (this.activeDocumentUri) {
+      let cur = path.dirname(this.activeDocumentUri.fsPath);
+      for (let i = 0; i < 8; i++) {
+        const mainRes = path.join(cur, 'src', 'main', 'res');
+        if (fs.existsSync(mainRes)) {
+          resDirs.push(mainRes);
+          break;
+        }
+        const parent = path.dirname(cur);
+        if (parent === cur) break;
+        cur = parent;
+      }
+    }
+    if (this.state.project) {
+      for (const m of this.state.project.modules) {
+        const r = path.join(m.dir, 'src', 'main', 'res');
+        if (fs.existsSync(r) && !resDirs.includes(r)) resDirs.push(r);
+      }
+    }
+
+    const folderPriority = [
+      'drawable-xxxhdpi',
+      'drawable-xxhdpi',
+      'drawable-xhdpi',
+      'drawable-hdpi',
+      'drawable-mdpi',
+      'drawable',
+      'drawable-v24',
+      'mipmap-xxxhdpi',
+      'mipmap-xxhdpi',
+      'mipmap-xhdpi',
+      'mipmap-hdpi',
+      'mipmap',
+    ];
+
+    for (const resDir of resDirs) {
+      let subDirs: string[] = [];
+      try {
+        subDirs = fs
+          .readdirSync(resDir, { withFileTypes: true })
+          .filter((d) => d.isDirectory() && (d.name.startsWith('drawable') || d.name.startsWith('mipmap')))
+          .map((d) => d.name)
+          .sort((a, b) => {
+            const ia = folderPriority.indexOf(a);
+            const ib = folderPriority.indexOf(b);
+            return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+          });
+      } catch {
+        continue;
+      }
+
+      for (const sub of subDirs) {
+        const dirPath = path.join(resDir, sub);
+        for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif']) {
+          const candidate = path.join(dirPath, `${cleanName}${ext}`);
+          if (fs.existsSync(candidate)) {
+            try {
+              const mime = ext === '.jpg' ? 'jpeg' : ext.slice(1);
+              const b64 = fs.readFileSync(candidate).toString('base64');
+              return `<img src="data:image/${mime};base64,${b64}" alt="${escapeHtml(altText)}" style="max-width:100%;max-height:140px;object-fit:contain;display:block;" />`;
+            } catch {
+              // Ignore read error
+            }
+          }
+        }
+        const xmlCandidate = path.join(dirPath, `${cleanName}.xml`);
+        if (fs.existsSync(xmlCandidate)) {
+          try {
+            const xml = fs.readFileSync(xmlCandidate, 'utf8');
+            if (xml.includes('<vector')) {
+              const vw = xml.match(/android:viewportWidth\s*=\s*["']([^"']+)["']/)?.[1] ?? '24';
+              const vh = xml.match(/android:viewportHeight\s*=\s*["']([^"']+)["']/)?.[1] ?? '24';
+              const paths = Array.from(xml.matchAll(/<path\b([^>]*)\/?>/g)).map((m) => {
+                const attrs = m[1];
+                const d = attrs.match(/android:pathData\s*=\s*["']([^"']+)["']/)?.[1] ?? '';
+                const fill = attrs.match(/android:fillColor\s*=\s*["']([^"']+)["']/)?.[1] ?? '#3DDC84';
+                const stroke = attrs.match(/android:strokeColor\s*=\s*["']([^"']+)["']/)?.[1];
+                const sw = attrs.match(/android:strokeWidth\s*=\s*["']([^"']+)["']/)?.[1];
+                const normColor = (c: string) => (c.startsWith('#') && c.length === 9 ? `#${c.slice(3)}${c.slice(1, 3)}` : c.startsWith('@') ? '#3DDC84' : c);
+                return `<path d="${escapeHtml(d)}" fill="${escapeHtml(normColor(fill))}"${stroke ? ` stroke="${escapeHtml(normColor(stroke))}"` : ''}${sw ? ` stroke-width="${escapeHtml(sw)}"` : ''}/>`;
+              });
+              if (paths.length > 0) {
+                return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${escapeHtml(vw)} ${escapeHtml(vh)}" style="width:64px;height:64px;display:block;">${paths.join('')}</svg>`;
+              }
+            }
+          } catch {
+            // Ignore XML read error
+          }
+        }
+      }
+    }
+
+    return escapeHtml(cleanName);
   }
 }
 
