@@ -3,7 +3,7 @@
   "displayName": "Shahrzad Compose — Android Studio & Kotlin Pro",
   "description": "Shahrzad Compose: Full Android Studio & Jetpack Compose suite for VS Code — Visual Drag-and-Drop Compose/XML Designer, Gradle/AGP/Kotlin/JDK Manager, APK/AAB & ABI Splits Publisher, Keystore Signing, Wireless ADB QR Pairing, Android Studio Themes, JDWP Debugger, and Smart Kotlin LSP.",
   "version": "1.1.0",
-  "publisher": "local-dev",
+  "publisher": "MahdiAhmadi",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -971,7 +971,7 @@
         "editor.detectIndentation": false,
         "editor.snippetSuggestions": "top",
         "editor.suggestOnTriggerCharacters": true,
-        "editor.defaultFormatter": "local-dev.android-studio-kotlin-vscode"
+        "editor.defaultFormatter": "MahdiAhmadi.android-studio-kotlin-vscode"
       }
     }
   },
