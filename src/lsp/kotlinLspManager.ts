@@ -511,6 +511,13 @@ export class KotlinLspManager {
       }),
       vscode.workspace.onDidCloseTextDocument((doc) => {
         this.syntaxDiagnostics.delete(doc.uri);
+      }),
+      vscode.workspace.onWillSaveTextDocument((e) => {
+        if (e.document.languageId !== 'kotlin' && !e.document.fileName.endsWith('.kt')) return;
+        const edits = computeComposeAutoImportEdits(e.document);
+        if (edits.length > 0) {
+          e.waitUntil(Promise.resolve(edits));
+        }
       })
     );
   }
@@ -751,6 +758,21 @@ export class KotlinLspManager {
       outputChannel: this.outputChannel,
       initializationOptions: server.kind === 'kls' ? klsSettings : undefined,
       middleware: {
+        provideCompletionItem: async (document, position, context, token, next) => {
+          const res = await next(document, position, context, token);
+          if (!res) return res;
+          const isCompose = /@Composable|androidx\.compose\./.test(document.getText());
+          const filterItems = (items: vscode.CompletionItem[]) =>
+            items.filter((it) => {
+              const detail = typeof it.detail === 'string' ? it.detail : '';
+              const label = typeof it.label === 'string' ? it.label : it.label.label;
+              if (detail.includes('javax.swing') || detail.includes('java.awt')) return false;
+              if (isCompose && label === 'Image' && detail.includes('android.media')) return false;
+              return true;
+            });
+          if (Array.isArray(res)) return filterItems(res);
+          return new vscode.CompletionList(filterItems(res.items), res.isIncomplete);
+        },
         provideDocumentFormattingEdits: (document, options, token, next) => {
           const mode = getExtensionConfig().formattingProvider;
           if (mode === 'android-studio') {
@@ -1347,5 +1369,83 @@ function checkKotlinFastSyntax(doc: vscode.TextDocument): vscode.Diagnostic[] {
   }
 
   return diags;
+}
+
+const COMPOSE_AUTO_IMPORTS: Array<{ pattern: RegExp; symbol: string; fqn: string }> = [
+  { pattern: /\bBox\s*[({]/, symbol: 'Box', fqn: 'androidx.compose.foundation.layout.Box' },
+  { pattern: /\bColumn\s*[({]/, symbol: 'Column', fqn: 'androidx.compose.foundation.layout.Column' },
+  { pattern: /\bRow\s*[({]/, symbol: 'Row', fqn: 'androidx.compose.foundation.layout.Row' },
+  { pattern: /\bSpacer\s*\(/, symbol: 'Spacer', fqn: 'androidx.compose.foundation.layout.Spacer' },
+  { pattern: /\bImage\s*\(/, symbol: 'Image', fqn: 'androidx.compose.foundation.Image' },
+  { pattern: /\bpainterResource\s*\(/, symbol: 'painterResource', fqn: 'androidx.compose.ui.res.painterResource' },
+  { pattern: /\bText\s*\(/, symbol: 'Text', fqn: 'androidx.compose.material3.Text' },
+  { pattern: /\bButton\s*\(/, symbol: 'Button', fqn: 'androidx.compose.material3.Button' },
+  { pattern: /\bOutlinedTextField\s*\(/, symbol: 'OutlinedTextField', fqn: 'androidx.compose.material3.OutlinedTextField' },
+  { pattern: /\bCard\s*[({]/, symbol: 'Card', fqn: 'androidx.compose.material3.Card' },
+  { pattern: /\bSurface\s*[({]/, symbol: 'Surface', fqn: 'androidx.compose.material3.Surface' },
+  { pattern: /\bScaffold\s*[({]/, symbol: 'Scaffold', fqn: 'androidx.compose.material3.Scaffold' },
+  { pattern: /\bIcon\s*\(/, symbol: 'Icon', fqn: 'androidx.compose.material3.Icon' },
+  { pattern: /\bSwitch\s*\(/, symbol: 'Switch', fqn: 'androidx.compose.material3.Switch' },
+  { pattern: /\bCheckbox\s*\(/, symbol: 'Checkbox', fqn: 'androidx.compose.material3.Checkbox' },
+  { pattern: /\bFloatingActionButton\s*[({]/, symbol: 'FloatingActionButton', fqn: 'androidx.compose.material3.FloatingActionButton' },
+  { pattern: /\bLazyColumn\s*[({]/, symbol: 'LazyColumn', fqn: 'androidx.compose.foundation.lazy.LazyColumn' },
+  { pattern: /\bLazyRow\s*[({]/, symbol: 'LazyRow', fqn: 'androidx.compose.foundation.lazy.LazyRow' },
+  { pattern: /\bComposable\b/, symbol: 'Composable', fqn: 'androidx.compose.runtime.Composable' },
+  { pattern: /\bremember\s*[({]/, symbol: 'remember', fqn: 'androidx.compose.runtime.remember' },
+  { pattern: /\bmutableStateOf\s*\(/, symbol: 'mutableStateOf', fqn: 'androidx.compose.runtime.mutableStateOf' },
+  { pattern: /\bLaunchedEffect\s*\(/, symbol: 'LaunchedEffect', fqn: 'androidx.compose.runtime.LaunchedEffect' },
+  { pattern: /\bModifier\b/, symbol: 'Modifier', fqn: 'androidx.compose.ui.Modifier' },
+  { pattern: /\bAlignment\b/, symbol: 'Alignment', fqn: 'androidx.compose.ui.Alignment' },
+  { pattern: /\bArrangement\b/, symbol: 'Arrangement', fqn: 'androidx.compose.foundation.layout.Arrangement' },
+  { pattern: /\.fillMaxSize\s*\(/, symbol: 'fillMaxSize', fqn: 'androidx.compose.foundation.layout.fillMaxSize' },
+  { pattern: /\.fillMaxWidth\s*\(/, symbol: 'fillMaxWidth', fqn: 'androidx.compose.foundation.layout.fillMaxWidth' },
+  { pattern: /\.padding\s*\(/, symbol: 'padding', fqn: 'androidx.compose.foundation.layout.padding' },
+  { pattern: /\.safeDrawingPadding\s*\(/, symbol: 'safeDrawingPadding', fqn: 'androidx.compose.foundation.layout.safeDrawingPadding' },
+  { pattern: /\.statusBarsPadding\s*\(/, symbol: 'statusBarsPadding', fqn: 'androidx.compose.foundation.layout.statusBarsPadding' },
+  { pattern: /\.navigationBarsPadding\s*\(/, symbol: 'navigationBarsPadding', fqn: 'androidx.compose.foundation.layout.navigationBarsPadding' },
+  { pattern: /\b\d+\.dp\b/, symbol: 'dp', fqn: 'androidx.compose.ui.unit.dp' },
+  { pattern: /\b\d+\.sp\b/, symbol: 'sp', fqn: 'androidx.compose.ui.unit.sp' },
+  { pattern: /\benableEdgeToEdge\s*\(/, symbol: 'enableEdgeToEdge', fqn: 'androidx.activity.enableEdgeToEdge' },
+];
+
+function computeComposeAutoImportEdits(doc: vscode.TextDocument): vscode.TextEdit[] {
+  const text = doc.getText();
+  if (!/@Composable|androidx\.compose\.|setContent\s*\{/.test(text)) {
+    return [];
+  }
+
+  const edits: vscode.TextEdit[] = [];
+  // Remove wrong desktop/media imports that shadow Compose symbols
+  for (let i = 0; i < doc.lineCount; i++) {
+    const lineText = doc.lineAt(i).text.trim();
+    if (lineText === 'import javax.swing.Box' || lineText === 'import android.media.Image') {
+      edits.push(vscode.TextEdit.delete(doc.lineAt(i).rangeIncludingLineBreak));
+    }
+  }
+
+  const toAdd: string[] = [];
+  for (const entry of COMPOSE_AUTO_IMPORTS) {
+    if (entry.pattern.test(text) && !new RegExp(`^import\\s+${entry.fqn.replace(/\./g, '\\.')}\\s*$`, 'm').test(text)) {
+      toAdd.push(`import ${entry.fqn}`);
+    }
+  }
+
+  if (toAdd.length > 0) {
+    let insertLine = 0;
+    for (let i = 0; i < doc.lineCount; i++) {
+      const t = doc.lineAt(i).text.trim();
+      if (t.startsWith('package ') || t.startsWith('import ')) {
+        insertLine = i + 1;
+      } else if (t && !t.startsWith('//') && !t.startsWith('/*')) {
+        break;
+      }
+    }
+    const prefix = insertLine > 0 ? '' : '\n';
+    edits.push(
+      vscode.TextEdit.insert(new vscode.Position(insertLine, 0), `${prefix}${toAdd.join('\n')}\n`)
+    );
+  }
+
+  return edits;
 }
 
