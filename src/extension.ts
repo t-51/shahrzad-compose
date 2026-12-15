@@ -36,6 +36,7 @@ import { DevicesTreeProvider, DeviceTreeItem } from './views/devicesTree';
 import { GradleTasksTreeProvider, GradleTreeItem } from './views/gradleTasksTree';
 import { LogcatViewProvider } from './views/logcatViewProvider';
 import { BuildReleaseWebview } from './views/buildReleaseWebview';
+import { AdbQrWebview } from './views/adbQrWebview';
 import { SdkManagerWebview } from './views/sdkManagerWebview';
 import { showAndroidSdkMenu } from './views/sdkPickerMenu';
 import { runNewComponentWizard } from './wizards/componentGenerator';
@@ -70,6 +71,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       buildReleaseWebview.refresh();
     },
   });
+  const adbQrWebview = new AdbQrWebview(state, adb, async () => {
+    await refreshDevices();
+  });
   const statusBar = new StatusBarManager(state);
 
   const projectTree = new AndroidProjectTreeProvider(state);
@@ -81,6 +85,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     gradle,
     lspManager,
     previewProvider,
+    adbQrWebview,
     gutterDecorator,
     logcatProvider,
     statusBar,
@@ -614,6 +619,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     vscode.commands.registerCommand('androidStudio.openBuildReleaseCenter', async () => {
       await buildReleaseWebview.open();
+    }),
+
+    vscode.commands.registerCommand('androidStudio.pairWifiAdbQr', async () => {
+      await adbQrWebview.open();
+    }),
+
+    vscode.commands.registerCommand('androidStudio.applyThemeAndFont', async () => {
+      const choice = await vscode.window.showQuickPick(
+        [
+          { label: 'Android Studio Dark (New UI)', theme: 'Android Studio Dark (New UI)', font: "'JetBrains Mono', 'Fira Code', Consolas, monospace" },
+          { label: 'Android Studio Darcula', theme: 'Android Studio Darcula', font: "'JetBrains Mono', 'Fira Code', Consolas, monospace" },
+          { label: 'Android Studio Light (IntelliJ)', theme: 'Android Studio Light (IntelliJ)', font: "'JetBrains Mono', 'Fira Code', Consolas, monospace" },
+          { label: 'Android Studio High Contrast', theme: 'Android Studio High Contrast', font: "'JetBrains Mono', 'Fira Code', Consolas, monospace" },
+        ],
+        { placeHolder: 'Select an Android Studio Theme & JetBrains Mono Font' }
+      );
+      if (!choice) return;
+      await vscode.workspace.getConfiguration('workbench').update('colorTheme', choice.theme, vscode.ConfigurationTarget.Global);
+      const applyFont = await vscode.window.showQuickPick(
+        ['Yes — Apply JetBrains Mono / Android Studio font & ligatures', 'No — Keep my current editor font'],
+        { placeHolder: 'Also apply Android Studio editor font & code ligatures?' }
+      );
+      if (applyFont?.startsWith('Yes')) {
+        const edCfg = vscode.workspace.getConfiguration('editor');
+        await edCfg.update('fontFamily', choice.font, vscode.ConfigurationTarget.Global);
+        await edCfg.update('fontLigatures', true, vscode.ConfigurationTarget.Global);
+        await edCfg.update('lineHeight', 1.5, vscode.ConfigurationTarget.Global);
+      }
+      vscode.window.showInformationMessage(`Applied ${choice.theme}.`);
     }),
 
     vscode.commands.registerCommand('androidStudio.installAndroidSdk', async () => {

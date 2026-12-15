@@ -71,9 +71,65 @@ Debug live on physical USB/Wi-Fi devices and emulators (`type: "android-kotlin"`
 - **Real-Time Logcat Panel**: Filter by log level (`V/D/I/W/E/A`), text or Regex, **App PID only**, pause/resume, export `.log`, and click stacktrace links to jump straight to `(File.kt:line)`.
 - **Device File Explorer**: Browse, upload, download, create folders, and delete files on connected devices (`/sdcard`, `/data/local/tmp`, and `/data/data/<package>`).
 
-### Interactive Compose & XML UI Preview
+### Interactive Compose & XML Visual Designer & Preview
 - Preview `@Preview @Composable` functions (via CodeLens **Preview Composable**) and Android XML layouts side-by-side.
-- Switch device frames (**Pixel 9**, **Pixel 9 Pro XL**, **Pixel Fold**, **Pixel Tablet**), Light/Dark Material 3 theme, orientation, zoom, jump to source on click, or capture a live **Device Snapshot**.
+- **Drag & Drop Compose & XML Designer**: Drag widgets from the collapsible Palette onto the screen, **drag existing Compose widgets to reorder or move them into containers (`Column`, `Row`, `Box`, `Card`, etc.)** with live Kotlin source updates, and edit properties in the collapsible Inspector.
+- Switch device frames (**Pixel 9**, **Pixel 9 Pro XL**, **Pixel Fold**, **Pixel Tablet**, Wear OS, TV), Light/Dark Material 3 theme, orientation, zoom, jump to source on click, or stream live device screens.
+
+### Toolchain, Build & Release Center (`Android Studio: Open Toolchain, Build & Release Center`)
+- **Gradle & AGP Version Manager**: View locally cached Gradle distributions (`~/.gradle/wrapper/dists`), switch between compatible Gradle + AGP presets, or download & apply new Gradle versions in one click.
+- **Kotlin & Java (JDK) Manager**: Update Kotlin plugin version and Java/JVM target (`8 / 11 / 17 / 21`) across project files, switch between local JDKs, or install **Temurin JDK 17 / 21** automatically.
+- **Publish & ABI Splits**: Build **Debug APK**, **Release APK**, or **Release AAB** (`bundleRelease`), configure **CPU ABI Splits** (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, `Universal APK`), and inspect or install generated artifacts.
+- **Graphical Keystore & Release Signing**: Generate `.jks` keystores with `keytool` or attach an existing keystore, automatically configuring `keystore.properties`, `.gitignore`, and `signingConfigs` in `app/build.gradle(.kts)`.
+
+### Wireless ADB Pairing via QR Code
+- Run **`Android Studio: Pair ADB over Wi-Fi (QR Code)...`** (or click the QR icon in **Devices & Emulators**) to pair Android 11+ devices by scanning a QR code with automatic mDNS discovery & connection, plus a manual IP:Port fallback.
+
+### Android Studio Themes & Fonts
+- Includes 4 built-in themes: **Android Studio Dark (New UI)**, **Android Studio Darcula**, **Android Studio Light (IntelliJ)**, and **Android Studio High Contrast** with authentic Kotlin, Java, and XML token colors.
+- Run **`Android Studio: Apply Android Studio Theme & Font...`** to apply a theme along with `JetBrains Mono` / `Fira Code` font and ligatures.
+
+---
+
+## Screenshots
+
+![Android Studio & Kotlin Pro Preview](images/image1.png)
+
+![Visual Designer & Devices](images/image2.png)
+
+![Project Tools & Debugger](images/image3.png)
+
+---
+
+## Code Snippets
+
+### Jetpack Compose (`.kt`)
+| Prefix | Description |
+| --- | --- |
+| `comp` | `@Composable` function |
+| `prev` / `prevdark` | `@Preview` / Light & Dark `@Preview` |
+| `compscreen` | Full Screen with `Scaffold` + `TopAppBar` + `@Preview` |
+| `col` / `row` / `box` | `Column` / `Row` / `Box` layouts |
+| `lazycol` / `lazyrow` | `LazyColumn` / `LazyRow` |
+| `ctext` / `cbtn` / `ccard` | Material 3 `Text` / `Button` / `Card` |
+| `textfield` / `scaffold` / `dialog` | `OutlinedTextField` / `Scaffold` / `AlertDialog` |
+| `navhost` / `rem` / `collect` / `leffect` / `perm` | Navigation, `remember`, `collectAsState`, `LaunchedEffect`, Permission launcher |
+
+### Android, Architecture, Room & Kotlin (`.kt`)
+| Prefix | Description |
+| --- | --- |
+| `act` / `vm` / `hiltvm` / `hiltmod` | `ComponentActivity`, `ViewModel` + `StateFlow`, Hilt ViewModel & Module |
+| `rooment` / `roomdao` / `roomdb` / `retro` | Room Entity/DAO/Database & Retrofit service |
+| `sealedui` / `toast` / `intent` / `logd` / `loge` | Sealed UI state, Toast, Intent, Logcat |
+| `main` / `fun` / `sfun` / `class` / `dclass` / `sealed` / `enum` / `iface` / `obj` / `compobj` | Kotlin declarations |
+| `when` / `try` / `for` / `lazy` / `launch` / `flow` / `test` / `runtest` | Control flow, Coroutines, Flow & Tests |
+
+### Android XML (`.xml`)
+| Prefix | Description |
+| --- | --- |
+| `clroot` / `ll` | `ConstraintLayout` root / `LinearLayout` |
+| `tv` / `btn` / `et` / `iv` / `rv` | `TextView`, `MaterialButton`, `EditText`, `ImageView`, `RecyclerView` |
+| `str` / `clr` | `<string>` / `<color>` resource |
 
 ---
 
@@ -134,5 +190,5 @@ codium --install-extension levalex01.vscodium-android-studio
 
 ## Source & License
 
-- **Repository**: [git.levalex01.ca/Levalex01/android-studio-sur-vscodium](https://git.levalex01.ca/Levalex01/android-studio-sur-vscodium)
-- **License**: [MIT](https://git.levalex01.ca/Levalex01/android-studio-sur-vscodium/src/branch/main/LICENSE)
+- **Repository**: [github.com/t-51/shahrzad-compose](https://github.com/t-51/shahrzad-compose)
+- **License**: MIT

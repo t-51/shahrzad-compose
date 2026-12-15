@@ -1,0 +1,28 @@
+{
+  "name": "Android Studio High Contrast",
+  "type": "hcDark",
+  "colors": {
+    "editor.background": "#000000",
+    "editor.foreground": "#FFFFFF",
+    "editorLineNumber.foreground": "#A5A5A5",
+    "editor.selectionBackground": "#0055FF",
+    "editor.lineHighlightBackground": "#1A1A1A",
+    "sideBar.background": "#131313",
+    "sideBar.foreground": "#FFFFFF",
+    "activityBar.background": "#131313",
+    "statusBar.background": "#131313",
+    "panel.background": "#131313",
+    "panel.border": "#FFFFFF",
+    "button.background": "#1B6EBF",
+    "button.foreground": "#FFFFFF"
+  },
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#808080", "fontStyle": "italic" } },
+    { "scope": ["keyword", "storage.type", "storage.modifier"], "settings": { "foreground": "#FF8040", "fontStyle": "bold" } },
+    { "scope": ["string", "string.quoted"], "settings": { "foreground": "#54B33E" } },
+    { "scope": ["constant.numeric"], "settings": { "foreground": "#37CCCC" } },
+    { "scope": ["entity.name.function", "support.function"], "settings": { "foreground": "#56C2FF" } },
+    { "scope": ["storage.type.annotation", "punctuation.definition.annotation", "meta.decorator"], "settings": { "foreground": "#FFFF00" } },
+    { "scope": ["variable.other.property", "support.variable.property"], "settings": { "foreground": "#ED864A" } }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "name": "Android Studio Light (IntelliJ)",
+  "type": "light",
+  "colors": {
+    "editor.background": "#FFFFFF",
+    "editor.foreground": "#080808",
+    "editorLineNumber.foreground": "#9DA0A8",
+    "editorLineNumber.activeForeground": "#080808",
+    "editor.selectionBackground": "#A6D2FF",
+    "editor.lineHighlightBackground": "#F5F8FE",
+    "editorCursor.foreground": "#000000",
+    "sideBar.background": "#F7F8FA",
+    "sideBar.foreground": "#27282E",
+    "activityBar.background": "#F7F8FA",
+    "activityBar.foreground": "#27282E",
+    "statusBar.background": "#F7F8FA",
+    "statusBar.foreground": "#27282E",
+    "titleBar.activeBackground": "#F7F8FA",
+    "titleBar.activeForeground": "#27282E",
+    "panel.background": "#F7F8FA",
+    "panel.border": "#EBECF0",
+    "tab.activeBackground": "#FFFFFF",
+    "tab.inactiveBackground": "#F7F8FA",
+    "tab.activeBorderTop": "#3574F0",
+    "list.activeSelectionBackground": "#D4E2FF",
+    "list.activeSelectionForeground": "#080808",
+    "button.background": "#3574F0",
+    "button.foreground": "#FFFFFF"
+  },
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"], "settings": { "foreground": "#8C8C8C", "fontStyle": "italic" } },
+    { "scope": ["keyword", "storage.type", "storage.modifier"], "settings": { "foreground": "#0033B3", "fontStyle": "bold" } },
+    { "scope": ["string", "string.quoted"], "settings": { "foreground": "#067D17" } },
+    { "scope": ["constant.numeric"], "settings": { "foreground": "#1750EB" } },
+    { "scope": ["constant.language", "variable.language"], "settings": { "foreground": "#0033B3" } },
+    { "scope": ["entity.name.function", "support.function"], "settings": { "foreground": "#00627A" } },
+    { "scope": ["entity.name.type", "entity.name.class", "support.type", "support.class"], "settings": { "foreground": "#080808" } },
+    { "scope": ["storage.type.annotation", "punctuation.definition.annotation", "meta.decorator"], "settings": { "foreground": "#9E880D" } },
+    { "scope": ["variable.other.property", "support.variable.property", "variable.other.object.property"], "settings": { "foreground": "#871094" } },
+    { "scope": ["entity.name.tag"], "settings": { "foreground": "#0033B3" } },
+    { "scope": ["entity.other.attribute-name"], "settings": { "foreground": "#174AD4" } }
+  ]
+}

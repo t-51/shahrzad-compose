@@ -47,6 +47,8 @@
     "onCommand:androidStudio.openPreview",
     "onCommand:androidStudio.openSdkManager",
     "onCommand:androidStudio.openBuildReleaseCenter",
+    "onCommand:androidStudio.pairWifiAdbQr",
+    "onCommand:androidStudio.applyThemeAndFont",
     "onCommand:androidStudio.installAndroidSdk",
     "onCommand:androidStudio.installJdk21",
     "onDebugResolve:android-kotlin",
@@ -72,6 +74,28 @@
         "language": "kotlin",
         "scopeName": "source.kotlin",
         "path": "./syntaxes/kotlin.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "Android Studio Dark (New UI)",
+        "uiTheme": "vs-dark",
+        "path": "./themes/android-studio-dark-new-ui.json"
+      },
+      {
+        "label": "Android Studio Darcula",
+        "uiTheme": "vs-dark",
+        "path": "./themes/android-studio-darcula.json"
+      },
+      {
+        "label": "Android Studio Light (IntelliJ)",
+        "uiTheme": "vs",
+        "path": "./themes/android-studio-light.json"
+      },
+      {
+        "label": "Android Studio High Contrast",
+        "uiTheme": "hc-black",
+        "path": "./themes/android-studio-high-contrast.json"
       }
     ],
     "snippets": [
@@ -532,6 +556,18 @@
         "title": "Open Toolchain, Build & Release Center",
         "category": "Android Studio",
         "icon": "$(package)"
+      },
+      {
+        "command": "androidStudio.pairWifiAdbQr",
+        "title": "Pair ADB over Wi-Fi (QR Code)...",
+        "category": "Android Studio",
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "androidStudio.applyThemeAndFont",
+        "title": "Apply Android Studio Theme & Font...",
+        "category": "Android Studio",
+        "icon": "$(color-mode)"
       }
     ],
     "menus": {
@@ -563,6 +599,11 @@
         },
         {
           "command": "androidStudio.connectWifiAdb",
+          "when": "view == androidStudio.devices",
+          "group": "navigation"
+        },
+        {
+          "command": "androidStudio.pairWifiAdbQr",
           "when": "view == androidStudio.devices",
           "group": "navigation"
         },
