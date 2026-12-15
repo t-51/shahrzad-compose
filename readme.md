@@ -1,25 +1,25 @@
 <div align="center">
 
-<img src="https://git.levalex01.ca/Levalex01/android-studio-sur-vscodium/raw/branch/main/resources/icon.png" alt="Android Studio for VSCODIUM" width="96" />
+<img src="resources/icon.png" alt="Shahrzad Compose" width="96" />
 
-# Android Studio for VSCODIUM
+# Shahrzad Compose — Android Studio & Kotlin Pro
 
-**The complete Kotlin & Jetpack Compose Android development suite — built natively for VSCodium, VS Code, and Antigravity IDE.**
+**The complete, high-speed Kotlin & Jetpack Compose Android development suite for VS Code, VSCodium, and Antigravity IDE.**
 
-[![Version](https://img.shields.io/badge/version-0.9.1-3DDC84?style=flat-square)](https://git.levalex01.ca/Levalex01/android-studio-sur-vscodium)
+[![Version](https://img.shields.io/badge/version-1.1.0-3DDC84?style=flat-square)](https://github.com/t-51/shahrzad-compose)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](#requirements)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x%20%2F%20Compose-7F52FF?style=flat-square)](#smart-kotlin--androidx-intellisense)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](https://git.levalex01.ca/Levalex01/android-studio-sur-vscodium/src/branch/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE.txt)
 
-*Build, run, debug, preview, inspect devices, and install Android SDK & JDK 21 in one click — without opening heavy JetBrains IDEs.*
+*Design, build, sign, publish, debug, preview, and pair devices via QR code — faster and lighter than heavy JetBrains IDEs.*
 
 </div>
 
 ---
 
-## Why Android Studio for VSCODIUM?
+## Why Shahrzad Compose?
 
-Traditional Android development locks you into multi-gigabyte IDE installs. **Android Studio for VSCODIUM** brings a complete, zero-compromise Android workflow directly into your lightweight editor:
+Traditional Android development locks you into multi-gigabyte IDE installs. **Shahrzad Compose** brings a complete, zero-compromise Android & Jetpack Compose workflow directly into VS Code:
 
 - **Zero-Setup Environment** — Built-in **1-click installer for Android SDK & Eclipse Temurin JDK 21**, plus automatic `gradle-wrapper.jar` recovery and API level switching for school, lab, or fresh machines.
 - **Full Native Kotlin & AndroidX Support** — JetBrains Kotlin LSP & KLS integration with automatic AAR/JAR classpath indexing, `androidx.*` & Material Icons auto-import, `R.*` go-to-definition, and Android Studio 4-space code formatting.
@@ -92,6 +92,9 @@ Debug live on physical USB/Wi-Fi devices and emulators (`type: "android-kotlin"`
 ---
 
 ## Screenshots
+
+### Shahrzad Compose in VS Code (Android Studio Light Theme + Collapsible Visual Designer)
+![Shahrzad Compose VS Code Preview](images/vscode-preview.png)
 
 ![Android Studio & Kotlin Pro Preview](images/image1.png)
 
