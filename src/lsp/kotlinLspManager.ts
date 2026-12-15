@@ -50,6 +50,7 @@ export class KotlinLspManager {
   private syncInFlight = false;
   private autoInstallPrompted = false;
   private autoGradleSyncedRoots = new Set<string>();
+  private saveDiagListener: vscode.Disposable | undefined;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -465,6 +466,10 @@ export class KotlinLspManager {
   }
 
   async stop(): Promise<void> {
+    if (this.saveDiagListener) {
+      this.saveDiagListener.dispose();
+      this.saveDiagListener = undefined;
+    }
     if (this.client) {
       try {
         await this.client.stop();
@@ -763,6 +768,28 @@ export class KotlinLspManager {
         state: 'running',
         label: `${server.label}: Ready`,
         detail: server.command,
+      });
+
+      this.saveDiagListener?.dispose();
+      this.saveDiagListener = vscode.workspace.onDidSaveTextDocument(async (doc) => {
+        if (!this.client || doc.languageId !== 'kotlin') return;
+        const uri = doc.uri.toString();
+        try {
+          this.client.diagnostics?.delete(doc.uri);
+          await this.client.sendNotification('textDocument/didClose', {
+            textDocument: { uri },
+          });
+          await this.client.sendNotification('textDocument/didOpen', {
+            textDocument: {
+              uri,
+              languageId: doc.languageId,
+              version: doc.version,
+              text: doc.getText(),
+            },
+          });
+        } catch {
+          // Ignore resync errors if server is restarting
+        }
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

@@ -73,6 +73,8 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   private landscape = false;
   private devicePreset: PreviewDevicePreset = getExtensionConfig().previewDefaultDevice;
   private zoom = 100;
+  private showPalette = true;
+  private showInspector = true;
   private designMode = true;
   private selectedNodeLine: number | undefined;
   private deviceSnapshotDataUrl: string | undefined;
@@ -308,6 +310,14 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         break;
       case 'toggleDesignMode':
         this.designMode = !this.designMode;
+        await this.refreshCurrent();
+        break;
+      case 'togglePalette':
+        this.showPalette = !this.showPalette;
+        await this.refreshCurrent();
+        break;
+      case 'toggleInspector':
+        this.showInspector = !this.showInspector;
         await this.refreshCurrent();
         break;
       case 'selectNode': {
@@ -1339,6 +1349,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       <button id="zoomInBtn" title="Zoom In">+</button>
     </span>
     ${opts.mode === 'xml' || opts.mode === 'compose' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual UI Designer">🎨 Design</button>` : ''}
+    ${isXmlDesigner || isComposeDesigner ? `<button id="togglePaletteBtn" class="${this.showPalette ? 'primary' : ''}" title="Show / Hide Widgets Palette">${this.showPalette ? '◀ Widgets' : '▶ Widgets'}</button><button id="toggleInspectorBtn" class="${this.showInspector ? 'primary' : ''}" title="Show / Hide Properties Inspector">${this.showInspector ? 'Inspector ▶' : '◀ Inspector'}</button>` : ''}
     <button id="refreshBtn" title="Refresh Preview">Refresh</button>
     <button id="streamBtn" class="${this.streaming ? 'streaming' : 'primary'}" title="Stream live Android device/emulator screen with touch input">${this.streaming ? '⏹ Stop Stream' : '▶ Live Stream'}</button>
     <button id="captureBtn" title="Take single device screenshot">Snapshot</button>
@@ -1346,9 +1357,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   </div>
   <div class="designer-workspace">
     ${
-      isXmlDesigner
+      isXmlDesigner && this.showPalette
         ? `<aside class="palette-panel">
-            <div class="pal-title">XML Widgets</div>
+            <div class="pal-title" style="display:flex;justify-content:space-between;align-items:center;"><span>XML Widgets</span><button class="insp-btn-sm close-palette-btn" title="Collapse Widgets">✕</button></div>
             <div class="pal-item" draggable="true" data-widget="TextView">𝐓 TextView</div>
             <div class="pal-item" draggable="true" data-widget="Button">▭ Button</div>
             <div class="pal-item" draggable="true" data-widget="EditText">✎ EditText</div>
@@ -1365,9 +1376,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
             <div class="pal-item" draggable="true" data-widget="ScrollView">↕ ScrollView</div>
             <div class="pal-item" draggable="true" data-widget="RecyclerView">≣ RecyclerView</div>
           </aside>`
-        : isComposeDesigner
+        : isComposeDesigner && this.showPalette
           ? `<aside class="palette-panel">
-              <div class="pal-title">Compose UI</div>
+              <div class="pal-title" style="display:flex;justify-content:space-between;align-items:center;"><span>Compose UI</span><button class="insp-btn-sm close-palette-btn" title="Collapse Widgets">✕</button></div>
               <div class="pal-item" draggable="true" data-widget="Text">𝐓 Text</div>
               <div class="pal-item" draggable="true" data-widget="Button">▭ Button</div>
               <div class="pal-item" draggable="true" data-widget="OutlinedTextField">✎ TextField</div>
@@ -1403,10 +1414,10 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       </div>
     </div>
     ${
-      isXmlDesigner
-        ? `<aside class="inspector-panel">${this.renderInspectorPanel(selectedNode)}</aside>`
-        : isComposeDesigner
-          ? `<aside class="inspector-panel">${this.renderComposeInspectorPanel(selectedNode)}</aside>`
+      isXmlDesigner && this.showInspector
+        ? `<aside class="inspector-panel"><div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="insp-btn-sm close-inspector-btn" title="Collapse Inspector">✕ Hide</button></div>${this.renderInspectorPanel(selectedNode)}</aside>`
+        : isComposeDesigner && this.showInspector
+          ? `<aside class="inspector-panel"><div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="insp-btn-sm close-inspector-btn" title="Collapse Inspector">✕ Hide</button></div>${this.renderComposeInspectorPanel(selectedNode)}</aside>`
           : ''
     }
   </div>
@@ -1435,6 +1446,18 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     });
     document.getElementById('designBtn')?.addEventListener('click', () => {
       vscode.postMessage({ type: 'toggleDesignMode' });
+    });
+    document.getElementById('togglePaletteBtn')?.addEventListener('click', () => {
+      vscode.postMessage({ type: 'togglePalette' });
+    });
+    document.getElementById('toggleInspectorBtn')?.addEventListener('click', () => {
+      vscode.postMessage({ type: 'toggleInspector' });
+    });
+    document.querySelectorAll('.close-palette-btn').forEach((b) => {
+      b.addEventListener('click', () => vscode.postMessage({ type: 'togglePalette' }));
+    });
+    document.querySelectorAll('.close-inspector-btn').forEach((b) => {
+      b.addEventListener('click', () => vscode.postMessage({ type: 'toggleInspector' }));
     });
     document.getElementById('refreshBtn')?.addEventListener('click', () => {
       vscode.postMessage({ type: 'refresh' });

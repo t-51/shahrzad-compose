@@ -869,6 +869,25 @@ export function moveComposeNode(source: string, nodeLine: number, direction: 'up
   return source.slice(0, a.callStart) + sliceB + between + sliceA + source.slice(b.callEnd);
 }
 
+function findEnclosingBlockEnd(source: string, offset: number): number {
+  let depth = 0;
+  let i = offset;
+  while (i < source.length) {
+    const skipped = skipStringOrComment(source, i);
+    if (skipped !== i) {
+      i = skipped;
+      continue;
+    }
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') {
+      if (depth === 0) return i;
+      depth--;
+    }
+    i++;
+  }
+  return -1;
+}
+
 export function repositionComposeNode(
   source: string,
   draggedLine: number,
@@ -918,27 +937,28 @@ export function repositionComposeNode(
       effectivePlacement = 'after';
     }
   } else {
-    const rootContainer =
-      spans.find(
-        (s) =>
-          COMPOSE_CONTAINERS.has(s.callee) &&
-          s.lambdaStart !== undefined &&
-          s.lambdaEnd !== undefined &&
-          s.callStart <= dragged.callStart &&
-          s.callEnd >= dragged.callEnd
-      ) ??
-      spans.find(
-        (s) =>
-          COMPOSE_CONTAINERS.has(s.callee) &&
-          s.lambdaStart !== undefined &&
-          s.lambdaEnd !== undefined
-      );
-    if (!rootContainer || rootContainer.lambdaEnd === undefined || rootContainer.line === dragged.line) {
-      return source;
+    // Dropped on empty canvas: stay inside dragged's own enclosing container,
+    // or if top-level in a @Composable function, move to the end of that function's body.
+    const enclosingContainers = spans.filter(
+      (s) =>
+        COMPOSE_CONTAINERS.has(s.callee) &&
+        s.lambdaStart !== undefined &&
+        s.lambdaEnd !== undefined &&
+        s.lambdaStart < dragged.callStart &&
+        s.lambdaEnd > dragged.callEnd
+    );
+    const rootContainer = enclosingContainers.sort((a, b) => a.callStart - b.callStart).pop();
+    if (rootContainer && rootContainer.lambdaEnd !== undefined && rootContainer.line !== dragged.line) {
+      insertPos = rootContainer.lambdaEnd - 1;
+      targetIndent = getIndentAt(source, rootContainer.callStart) + '    ';
+      effectivePlacement = 'inside';
+    } else {
+      const fnBodyEnd = findEnclosingBlockEnd(source, dragged.callStart);
+      if (fnBodyEnd === -1) return source;
+      insertPos = fnBodyEnd;
+      targetIndent = getIndentAt(source, dragged.callStart);
+      effectivePlacement = 'inside';
     }
-    insertPos = rootContainer.lambdaEnd - 1;
-    targetIndent = getIndentAt(source, rootContainer.callStart) + '    ';
-    effectivePlacement = 'inside';
   }
 
   const draggedEnd = actualEnd(dragged);
