@@ -11,6 +11,8 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x%20%2F%20Compose-7F52FF?style=flat-square)](#smart-kotlin--androidx-intellisense)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE.txt)
 
+**[English](readme.md) | [فارسی](README.fa.md) | [العربية](README.ar.md)**
+
 *Design, build, sign, publish, debug, preview, and pair devices via QR code — faster and lighter than heavy JetBrains IDEs.*
 
 </div>
@@ -71,10 +73,11 @@ Debug live on physical USB/Wi-Fi devices and emulators (`type: "android-kotlin"`
 - **Real-Time Logcat Panel**: Filter by log level (`V/D/I/W/E/A`), text or Regex, **App PID only**, pause/resume, export `.log`, and click stacktrace links to jump straight to `(File.kt:line)`.
 - **Device File Explorer**: Browse, upload, download, create folders, and delete files on connected devices (`/sdcard`, `/data/local/tmp`, and `/data/data/<package>`).
 
-### Interactive Compose & XML Visual Designer & Preview
-- Preview `@Preview @Composable` functions (via CodeLens **Preview Composable**) and Android XML layouts side-by-side.
-- **Drag & Drop Compose & XML Designer**: Drag widgets from the collapsible Palette onto the screen, **drag existing Compose widgets to reorder or move them into containers (`Column`, `Row`, `Box`, `Card`, etc.)** with live Kotlin source updates, and edit properties in the collapsible Inspector.
-- Switch device frames (**Pixel 9**, **Pixel 9 Pro XL**, **Pixel Fold**, **Pixel Tablet**, Wear OS, TV), Light/Dark Material 3 theme, orientation, zoom, jump to source on click, or stream live device screens.
+### Interactive Compose & XML Visual Designer, Live Device Stream & Preview
+- **Live Compose & XML Preview**: Preview `@Preview @Composable` functions (via CodeLens **Preview Composable**) and Android XML layouts side-by-side.
+- **Drag & Drop Visual Designer**: Drag widgets from the collapsible **Widgets** palette onto the screen, **drag existing Compose widgets to reorder or move them into containers (`Column`, `Row`, `Box`, `Card`, etc.)** with live Kotlin code updates, and edit text, colors, shapes, padding, alignment, and sizes in the collapsible **Inspector**.
+- **Live Device Screen Streaming & Snapshot**: Click **▶ Live** in the Preview toolbar to stream your connected Android phone or emulator screen in real time with interactive touch/tap/swipe, **Back/Home** navigation buttons, or take instant **Snapshots**.
+- **Device Frames & Themes**: Switch between **Pixel 9**, **Pixel 9 Pro XL**, **Pixel Fold**, **Pixel Tablet**, **Wear OS**, and **Android TV** frames, Light/Dark Material 3 theme, Portrait/Landscape orientation, and Zoom.
 
 ### Toolchain, Build & Release Center (`Android Studio: Open Toolchain, Build & Release Center`)
 - **Gradle & AGP Version Manager**: View locally cached Gradle distributions (`~/.gradle/wrapper/dists`), switch between compatible Gradle + AGP presets, or download & apply new Gradle versions in one click.
@@ -93,10 +96,7 @@ Debug live on physical USB/Wi-Fi devices and emulators (`type: "android-kotlin"`
 
 ## Screenshots
 
-### Shahrzad Compose in VS Code (Android Studio Light Theme + Collapsible Visual Designer)
-![Shahrzad Compose VS Code Preview](images/vscode-preview.png)
-
-![Android Studio & Kotlin Pro Preview](images/image1.png)
+![New Android Project Wizard](images/image1.png)
 
 ![Visual Designer & Devices](images/image2.png)
 
