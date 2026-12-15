@@ -50,7 +50,8 @@ export class KotlinLspManager {
   private syncInFlight = false;
   private autoInstallPrompted = false;
   private autoGradleSyncedRoots = new Set<string>();
-  private saveDiagListener: vscode.Disposable | undefined;
+  private readonly syntaxDiagnostics: vscode.DiagnosticCollection;
+  private syntaxListeners: vscode.Disposable[] = [];
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -58,6 +59,7 @@ export class KotlinLspManager {
     private readonly gradleRunner: GradleRunner
   ) {
     this.outputChannel = vscode.window.createOutputChannel('Android Kotlin LSP');
+    this.syntaxDiagnostics = vscode.languages.createDiagnosticCollection('android-kotlin-syntax');
   }
 
   async start(): Promise<void> {
@@ -466,10 +468,9 @@ export class KotlinLspManager {
   }
 
   async stop(): Promise<void> {
-    if (this.saveDiagListener) {
-      this.saveDiagListener.dispose();
-      this.saveDiagListener = undefined;
-    }
+    for (const d of this.syntaxListeners) d.dispose();
+    this.syntaxListeners = [];
+    this.syntaxDiagnostics.clear();
     if (this.client) {
       try {
         await this.client.stop();
@@ -482,7 +483,36 @@ export class KotlinLspManager {
 
   dispose(): void {
     void this.stop();
+    this.syntaxDiagnostics.dispose();
     this.outputChannel.dispose();
+  }
+
+  private setupFastSyntaxDiagnostics(): void {
+    for (const d of this.syntaxListeners) d.dispose();
+    this.syntaxListeners = [];
+
+    let timer: NodeJS.Timeout | undefined;
+    const validateDoc = (doc: vscode.TextDocument) => {
+      if (doc.languageId !== 'kotlin' && !doc.fileName.endsWith('.kt')) return;
+      const diags = checkKotlinFastSyntax(doc);
+      this.syntaxDiagnostics.set(doc.uri, diags);
+    };
+
+    for (const doc of vscode.workspace.textDocuments) {
+      validateDoc(doc);
+    }
+
+    this.syntaxListeners.push(
+      vscode.workspace.onDidOpenTextDocument(validateDoc),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        if (e.document.languageId !== 'kotlin' && !e.document.fileName.endsWith('.kt')) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => validateDoc(e.document), 250);
+      }),
+      vscode.workspace.onDidCloseTextDocument((doc) => {
+        this.syntaxDiagnostics.delete(doc.uri);
+      })
+    );
   }
 
   private findExecutablesOnPath(exeNames: string[]): string[] {
@@ -770,27 +800,7 @@ export class KotlinLspManager {
         detail: server.command,
       });
 
-      this.saveDiagListener?.dispose();
-      this.saveDiagListener = vscode.workspace.onDidSaveTextDocument(async (doc) => {
-        if (!this.client || doc.languageId !== 'kotlin') return;
-        const uri = doc.uri.toString();
-        try {
-          this.client.diagnostics?.delete(doc.uri);
-          await this.client.sendNotification('textDocument/didClose', {
-            textDocument: { uri },
-          });
-          await this.client.sendNotification('textDocument/didOpen', {
-            textDocument: {
-              uri,
-              languageId: doc.languageId,
-              version: doc.version,
-              text: doc.getText(),
-            },
-          });
-        } catch {
-          // Ignore resync errors if server is restarting
-        }
-      });
+      this.setupFastSyntaxDiagnostics();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.outputChannel.appendLine(`Failed to start ${server.label}: ${msg}`);
@@ -1155,5 +1165,187 @@ function chmodRecursiveExecutables(dir: string): void {
   } catch {
     // Ignore permission errors
   }
+}
+
+const TOP_LEVEL_KEYWORDS = new Set([
+  'package',
+  'import',
+  'class',
+  'interface',
+  'object',
+  'enum',
+  'sealed',
+  'data',
+  'value',
+  'inline',
+  'fun',
+  'val',
+  'var',
+  'typealias',
+  'const',
+  'lateinit',
+  'private',
+  'public',
+  'internal',
+  'protected',
+  'open',
+  'abstract',
+  'override',
+  'expect',
+  'actual',
+  'suspend',
+  'operator',
+  'infix',
+  'tailrec',
+  'external',
+  'annotation',
+  'final',
+  'inner',
+  'companion',
+  'context',
+  'expect',
+  'actual',
+]);
+
+function checkKotlinFastSyntax(doc: vscode.TextDocument): vscode.Diagnostic[] {
+  const text = doc.getText();
+  const diags: vscode.Diagnostic[] = [];
+  const stack: Array<{ ch: string; offset: number }> = [];
+  const matching: Record<string, string> = { '{': '}', '(': ')', '[': ']' };
+  const expectedOpen: Record<string, string> = { '}': '{', ')': '(', ']': '[' };
+
+  let i = 0;
+  let inBlockComment = false;
+  let inRawString = false;
+
+  const lineHasSyntax = new Set<number>();
+
+  while (i < text.length) {
+    if (inBlockComment) {
+      if (text[i] === '*' && text[i + 1] === '/') {
+        inBlockComment = false;
+        i += 2;
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if (inRawString) {
+      if (text[i] === '"' && text[i + 1] === '"' && text[i + 2] === '"') {
+        inRawString = false;
+        i += 3;
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if (text[i] === '/' && text[i + 1] === '/') {
+      const nl = text.indexOf('\n', i + 2);
+      i = nl === -1 ? text.length : nl + 1;
+      continue;
+    }
+    if (text[i] === '/' && text[i + 1] === '*') {
+      inBlockComment = true;
+      i += 2;
+      continue;
+    }
+    if (text[i] === '"' && text[i + 1] === '"' && text[i + 2] === '"') {
+      inRawString = true;
+      i += 3;
+      continue;
+    }
+    if (text[i] === '"') {
+      const start = i;
+      i++;
+      while (i < text.length && text[i] !== '"' && text[i] !== '\n') {
+        if (text[i] === '\\') i++;
+        i++;
+      }
+      if (i >= text.length || text[i] === '\n') {
+        const pos = doc.positionAt(start);
+        diags.push(
+          new vscode.Diagnostic(
+            new vscode.Range(pos, doc.positionAt(Math.min(i, text.length))),
+            'Unterminated string literal',
+            vscode.DiagnosticSeverity.Error
+          )
+        );
+      } else {
+        i++;
+      }
+      continue;
+    }
+    if (text[i] === "'") {
+      i++;
+      while (i < text.length && text[i] !== "'" && text[i] !== '\n') {
+        if (text[i] === '\\') i++;
+        i++;
+      }
+      if (text[i] === "'") i++;
+      continue;
+    }
+
+    const ch = text[i];
+    if (ch === '{' || ch === '(' || ch === '[') {
+      stack.push({ ch, offset: i });
+    } else if (ch === '}' || ch === ')' || ch === ']') {
+      const top = stack[stack.length - 1];
+      if (!top || top.ch !== expectedOpen[ch]) {
+        const pos = doc.positionAt(i);
+        diags.push(
+          new vscode.Diagnostic(
+            new vscode.Range(pos, pos.translate(0, 1)),
+            `Unexpected '${ch}'`,
+            vscode.DiagnosticSeverity.Error
+          )
+        );
+      } else {
+        stack.pop();
+      }
+    } else if (stack.length === 0 && !/\s/.test(ch)) {
+      const pos = doc.positionAt(i);
+      if (!lineHasSyntax.has(pos.line)) {
+        lineHasSyntax.add(pos.line);
+        const lineText = doc.lineAt(pos.line).text;
+        const trimmed = lineText.trim();
+        if (trimmed && !trimmed.startsWith('@') && !trimmed.startsWith('/*') && !trimmed.startsWith('*') && !trimmed.startsWith('//')) {
+          const firstWord = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)/)?.[1];
+          const prevTrimmed = pos.line > 0 ? doc.lineAt(pos.line - 1).text.trim() : '';
+          const prevContinues =
+            prevTrimmed.endsWith('(') ||
+            prevTrimmed.endsWith(',') ||
+            prevTrimmed.endsWith('=') ||
+            prevTrimmed.endsWith(':') ||
+            prevTrimmed.endsWith('.');
+          if (!prevContinues && (!firstWord || !TOP_LEVEL_KEYWORDS.has(firstWord))) {
+            const firstNonWs = lineText.search(/\S/);
+            const startPos = new vscode.Position(pos.line, Math.max(0, firstNonWs));
+            const endPos = new vscode.Position(pos.line, lineText.length);
+            diags.push(
+              new vscode.Diagnostic(
+                new vscode.Range(startPos, endPos),
+                'Expecting a top level declaration',
+                vscode.DiagnosticSeverity.Error
+              )
+            );
+          }
+        }
+      }
+    }
+    i++;
+  }
+
+  for (const unclosed of stack) {
+    const pos = doc.positionAt(unclosed.offset);
+    diags.push(
+      new vscode.Diagnostic(
+        new vscode.Range(pos, pos.translate(0, 1)),
+        `Missing '${matching[unclosed.ch]}' for '${unclosed.ch}'`,
+        vscode.DiagnosticSeverity.Error
+      )
+    );
+  }
+
+  return diags;
 }
 
