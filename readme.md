@@ -96,6 +96,25 @@ Debug live on physical USB/Wi-Fi devices and emulators (`type: "android-kotlin"`
 
 ## Screenshots
 
+### Jetpack Compose Visual Designer & Live Preview
+![Jetpack Compose Preview & Visual Designer](images/compose-preview-designer.png)
+
+### Android XML Layout Visual Designer
+![XML Layout Preview & Visual Designer](images/xml-preview-designer.png)
+
+### Gradle & AGP Version Manager
+![Gradle & AGP Version Manager](images/toolchain-gradle-agp.png)
+
+### App Publishing & CPU ABI Splits
+![Publish & ABI Splits](images/publish-abi-splits.png)
+
+### Graphical Keystore Generator & Release Signing
+![App Signing & Keystore](images/signing-keystore.png)
+
+### Android Studio Color Themes & JetBrains Mono Font
+![Android Studio Themes Showcase](images/themes-showcase.png)
+
+### Project Wizard, Devices & Debugger
 ![New Android Project Wizard](images/image1.png)
 
 ![Visual Designer & Devices](images/image2.png)

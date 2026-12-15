@@ -48,6 +48,25 @@
 
 ## تصاویر محیط افزونه
 
+### پیش‌نمایش و طراح بصری Jetpack Compose (Drag & Drop)
+![Jetpack Compose Preview & Visual Designer](images/compose-preview-designer.png)
+
+### پیش‌نمایش و طراح بصری XML
+![XML Layout Preview & Visual Designer](images/xml-preview-designer.png)
+
+### مدیریت نسخهٔ Gradle و AGP
+![Gradle & AGP Version Manager](images/toolchain-gradle-agp.png)
+
+### پابلیش خروجی APK / AAB و Split پردازنده‌ها
+![Publish & ABI Splits](images/publish-abi-splits.png)
+
+### ساخت کلید و امضای انتشار اپ (Keystore)
+![App Signing & Keystore](images/signing-keystore.png)
+
+### تم‌های اندروید استودیو و فونت JetBrains Mono
+![Android Studio Themes Showcase](images/themes-showcase.png)
+
+### ویزارد پروژه، دستگاه‌ها و دیباگر
 ![New Android Project Wizard](images/image1.png)
 
 ![Visual Designer & Devices](images/image2.png)

@@ -43,6 +43,25 @@
 
 ## لقطات الشاشة
 
+### المصمم المرئي ومعاينة Jetpack Compose
+![Jetpack Compose Preview & Visual Designer](images/compose-preview-designer.png)
+
+### المصمم المرئي ومعاينة XML
+![XML Layout Preview & Visual Designer](images/xml-preview-designer.png)
+
+### إدارة إصدارات Gradle و AGP
+![Gradle & AGP Version Manager](images/toolchain-gradle-agp.png)
+
+### بناء ونشر التطبيق وتقسيم المعالجات (ABI Splits)
+![Publish & ABI Splits](images/publish-abi-splits.png)
+
+### إنشاء المفاتيح وتوقيع الإصدار (Keystore)
+![App Signing & Keystore](images/signing-keystore.png)
+
+### سمات Android Studio وخط JetBrains Mono
+![Android Studio Themes Showcase](images/themes-showcase.png)
+
+### معالج المشروع والأجهزة ومصحح الأخطاء
 ![New Android Project Wizard](images/image1.png)
 
 ![Visual Designer & Devices](images/image2.png)
