@@ -320,6 +320,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         this.showInspector = !this.showInspector;
         await this.refreshCurrent();
         break;
+      case 'openBuildReleaseCenter':
+        await vscode.commands.executeCommand('androidStudio.openBuildReleaseCenter');
+        break;
       case 'selectNode': {
         const line = Math.max(1, Number(msg.line ?? 1));
         this.selectedNodeLine = line;
@@ -992,25 +995,51 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   .toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
     align-items: center;
-    padding: 8px 12px;
+    padding: 5px 8px;
     border-bottom: 1px solid var(--vscode-panel-border);
     background: var(--vscode-sideBar-background);
-    font-size: 12px;
+    font-size: 11px;
+  }
+  .tb-title {
+    font-weight: 600;
+    font-size: 11px;
+    padding: 0 4px;
+    opacity: 0.9;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tb-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 4px;
+    border-radius: 5px;
+    background: rgba(128,128,128,0.1);
   }
   .toolbar select, .toolbar button {
     background: var(--vscode-button-secondaryBackground);
     color: var(--vscode-button-secondaryForeground);
     border: 1px solid var(--vscode-panel-border);
     border-radius: 4px;
-    padding: 4px 8px;
-    font-size: 12px;
+    padding: 2px 6px;
+    height: 24px;
+    font-size: 11px;
+    line-height: 1;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
   }
+  .toolbar select { max-width: 135px; }
+  .toolbar button:hover { filter: brightness(1.1); }
   .toolbar button.primary {
     background: var(--vscode-button-background);
     color: var(--vscode-button-foreground);
+    border-color: transparent;
   }
   .toolbar button.streaming {
     background: #c62828;
@@ -1208,32 +1237,32 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     min-height: 0;
   }
   .palette-panel {
-    width: 176px;
+    width: 134px;
     flex-shrink: 0;
     background: var(--vscode-sideBar-background);
     border-right: 1px solid var(--vscode-panel-border);
-    padding: 10px 8px;
+    padding: 6px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
   }
   .pal-title {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
     text-transform: uppercase;
     opacity: 0.7;
-    margin: 6px 2px 2px;
+    margin: 4px 2px 2px;
   }
   .pal-item {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    border-radius: 5px;
+    gap: 5px;
+    padding: 4px 6px;
+    border-radius: 4px;
     border: 1px solid var(--vscode-panel-border);
     background: var(--vscode-editor-background);
-    font-size: 12px;
+    font-size: 11px;
     cursor: grab;
     user-select: none;
   }
@@ -1241,14 +1270,40 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     border-color: #3DDC84;
     background: rgba(61, 220, 132, 0.08);
   }
+  .collapsed-rail {
+    width: 24px;
+    flex-shrink: 0;
+    background: var(--vscode-sideBar-background);
+    border-right: 1px solid var(--vscode-panel-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 0;
+    cursor: pointer;
+    user-select: none;
+    gap: 8px;
+  }
+  .collapsed-rail.right {
+    border-right: none;
+    border-left: 1px solid var(--vscode-panel-border);
+  }
+  .collapsed-rail:hover { background: rgba(128,128,128,0.14); }
+  .rail-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 10px;
+    font-weight: 600;
+    opacity: 0.75;
+    letter-spacing: 0.5px;
+  }
   .inspector-panel {
-    width: 248px;
+    width: 204px;
     flex-shrink: 0;
     background: var(--vscode-sideBar-background);
     border-left: 1px solid var(--vscode-panel-border);
-    padding: 10px;
+    padding: 8px;
     overflow-y: auto;
-    font-size: 12px;
+    font-size: 11px;
   }
   .inspector-empty { opacity: 0.75; line-height: 1.5; }
   .insp-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
@@ -1338,24 +1393,40 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
 </head>
 <body>
   <div class="toolbar">
-    <strong>${escapeHtml(opts.fileName)}</strong>
-    ${opts.composePreviews.length > 0 ? `<select id="composeSelect">${previewOptions}</select>` : ''}
-    <select id="deviceSelect" title="Device Model">${deviceOptions}</select>
-    <button id="themeBtn" title="Toggle Light / Dark Theme">${this.darkTheme ? 'Dark 🌙' : 'Light ☀️'}</button>
-    <button id="orientBtn" title="Rotate Portrait / Landscape">${this.landscape ? 'Landscape ⟳' : 'Portrait ⟳'}</button>
-    <span class="zoom-group">
-      <button id="zoomOutBtn" title="Zoom Out">-</button>
-      <select id="zoomSelect" title="Zoom">${zoomOptions}</select>
-      <button id="zoomInBtn" title="Zoom In">+</button>
+    <span class="tb-title" title="${escapeHtml(opts.fileName)}">${escapeHtml(opts.fileName)}</span>
+    <span class="tb-group">
+      ${opts.composePreviews.length > 0 ? `<select id="composeSelect" title="Compose Preview">${previewOptions}</select>` : ''}
+      <select id="deviceSelect" title="Device Model">${deviceOptions}</select>
     </span>
-    ${opts.mode === 'xml' || opts.mode === 'compose' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual UI Designer">🎨 Design</button>` : ''}
-    ${isXmlDesigner || isComposeDesigner ? `<button id="togglePaletteBtn" class="${this.showPalette ? 'primary' : ''}" title="Show / Hide Widgets Palette">${this.showPalette ? '◀ Widgets' : '▶ Widgets'}</button><button id="toggleInspectorBtn" class="${this.showInspector ? 'primary' : ''}" title="Show / Hide Properties Inspector">${this.showInspector ? 'Inspector ▶' : '◀ Inspector'}</button>` : ''}
-    <button id="refreshBtn" title="Refresh Preview">Refresh</button>
-    <button id="streamBtn" class="${this.streaming ? 'streaming' : 'primary'}" title="Stream live Android device/emulator screen with touch input">${this.streaming ? '⏹ Stop Stream' : '▶ Live Stream'}</button>
-    <button id="captureBtn" title="Take single device screenshot">Snapshot</button>
-    ${this.deviceSnapshotDataUrl && !this.streaming ? '<button id="clearSnapBtn">Back to Layout</button>' : ''}
+    <span class="tb-group">
+      <button id="themeBtn" title="Toggle Light / Dark Theme">${this.darkTheme ? '🌙' : '☀️'}</button>
+      <button id="orientBtn" title="Rotate Portrait / Landscape">${this.landscape ? '⬌' : '⬍'}</button>
+      <span class="zoom-group">
+        <button id="zoomOutBtn" title="Zoom Out">-</button>
+        <select id="zoomSelect" title="Zoom">${zoomOptions}</select>
+        <button id="zoomInBtn" title="Zoom In">+</button>
+      </span>
+    </span>
+    <span class="tb-group">
+      ${opts.mode === 'xml' || opts.mode === 'compose' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual UI Designer">🎨 Design</button>` : ''}
+      ${isXmlDesigner || isComposeDesigner ? `<button id="togglePaletteBtn" class="${this.showPalette ? 'primary' : ''}" title="Show / Hide Widgets">◧</button><button id="toggleInspectorBtn" class="${this.showInspector ? 'primary' : ''}" title="Show / Hide Inspector">◨</button>` : ''}
+      <button id="refreshBtn" title="Refresh Preview">↻</button>
+    </span>
+    <span class="tb-group">
+      <button id="streamBtn" class="${this.streaming ? 'streaming' : 'primary'}" title="Stream live Android device/emulator screen">${this.streaming ? '⏹ Stop' : '▶ Live'}</button>
+      <button id="captureBtn" title="Take Device Snapshot">📷</button>
+      ${this.deviceSnapshotDataUrl && !this.streaming ? '<button id="clearSnapBtn" title="Back to Layout">↩</button>' : ''}
+    </span>
+    <button id="buildCenterBtn" title="Gradle, AGP, Kotlin/JDK, APK/AAB Publish & Keystore Signing">⚙ Build & Signing</button>
   </div>
   <div class="designer-workspace">
+    ${
+      isXmlDesigner && !this.showPalette
+        ? `<div class="collapsed-rail close-palette-btn" title="Expand Widgets"><span>▶</span><span class="rail-label">Widgets</span></div>`
+        : isComposeDesigner && !this.showPalette
+          ? `<div class="collapsed-rail close-palette-btn" title="Expand Widgets"><span>▶</span><span class="rail-label">Widgets</span></div>`
+          : ''
+    }
     ${
       isXmlDesigner && this.showPalette
         ? `<aside class="palette-panel">
@@ -1418,7 +1489,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         ? `<aside class="inspector-panel"><div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="insp-btn-sm close-inspector-btn" title="Collapse Inspector">✕ Hide</button></div>${this.renderInspectorPanel(selectedNode)}</aside>`
         : isComposeDesigner && this.showInspector
           ? `<aside class="inspector-panel"><div style="display:flex;justify-content:flex-end;margin-bottom:4px;"><button class="insp-btn-sm close-inspector-btn" title="Collapse Inspector">✕ Hide</button></div>${this.renderComposeInspectorPanel(selectedNode)}</aside>`
-          : ''
+          : (isXmlDesigner || isComposeDesigner) && !this.showInspector
+            ? `<div class="collapsed-rail right close-inspector-btn" title="Expand Inspector"><span>◀</span><span class="rail-label">Inspector</span></div>`
+            : ''
     }
   </div>
   <script nonce="${opts.nonce}">
@@ -1458,6 +1531,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     });
     document.querySelectorAll('.close-inspector-btn').forEach((b) => {
       b.addEventListener('click', () => vscode.postMessage({ type: 'toggleInspector' }));
+    });
+    document.getElementById('buildCenterBtn')?.addEventListener('click', () => {
+      vscode.postMessage({ type: 'openBuildReleaseCenter' });
     });
     document.getElementById('refreshBtn')?.addEventListener('click', () => {
       vscode.postMessage({ type: 'refresh' });

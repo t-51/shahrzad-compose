@@ -79,6 +79,18 @@ export class GradleTasksTreeProvider implements vscode.TreeDataProvider<GradleTr
     ];
 
     if (!element) {
+      const buildCenterItem = new GradleTreeItem(
+        'Toolchain, Build & Release Center',
+        vscode.TreeItemCollapsibleState.None,
+        undefined,
+        'tools',
+        'Gradle/AGP · JDK · APK/AAB · Signing'
+      );
+      buildCenterItem.command = {
+        command: 'androidStudio.openBuildReleaseCenter',
+        title: 'Open Toolchain, Build & Release Center',
+      };
+
       const modItem = new GradleTreeItem(
         `Active Module: ${mod?.name ?? 'none'}`,
         vscode.TreeItemCollapsibleState.None,
@@ -120,7 +132,7 @@ export class GradleTasksTreeProvider implements vscode.TreeDataProvider<GradleTr
       const catItems = categories.map(
         (c) => new GradleTreeItem(c.title, vscode.TreeItemCollapsibleState.Expanded, undefined, 'folder')
       );
-      return [modItem, varItem, sdkItem, ...catItems];
+      return [buildCenterItem, modItem, varItem, sdkItem, ...catItems];
     }
 
     const cat = categories.find((c) => c.title === element.label);
