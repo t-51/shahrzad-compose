@@ -6,7 +6,7 @@
 
 **The complete, high-speed Kotlin & Jetpack Compose Android development suite for VS Code, VSCodium, and Antigravity IDE.**
 
-[![Version](https://img.shields.io/badge/version-1.1.0-3DDC84?style=flat-square)](https://github.com/t-51/shahrzad-compose)
+[![Version](https://img.shields.io/badge/version-1.2.0-3DDC84?style=flat-square)](https://github.com/t-51/shahrzad-compose)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](#requirements)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.x%20%2F%20Compose-7F52FF?style=flat-square)](#smart-kotlin--androidx-intellisense)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE.txt)

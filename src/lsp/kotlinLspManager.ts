@@ -1231,6 +1231,7 @@ const TOP_LEVEL_KEYWORDS = new Set([
 
 function checkKotlinFastSyntax(doc: vscode.TextDocument): vscode.Diagnostic[] {
   const text = doc.getText();
+  const isScript = doc.fileName.toLowerCase().endsWith('.kts');
   const diags: vscode.Diagnostic[] = [];
   const stack: Array<{ ch: string; offset: number }> = [];
   const matching: Record<string, string> = { '{': '}', '(': ')', '[': ']' };
@@ -1324,7 +1325,7 @@ function checkKotlinFastSyntax(doc: vscode.TextDocument): vscode.Diagnostic[] {
       } else {
         stack.pop();
       }
-    } else if (stack.length === 0 && !/\s/.test(ch)) {
+    } else if (!isScript && stack.length === 0 && !/\s/.test(ch)) {
       const pos = doc.positionAt(i);
       if (!lineHasSyntax.has(pos.line)) {
         lineHasSyntax.add(pos.line);
