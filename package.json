@@ -49,6 +49,8 @@
     "onCommand:androidStudio.openBuildReleaseCenter",
     "onCommand:androidStudio.pairWifiAdbQr",
     "onCommand:androidStudio.applyThemeAndFont",
+    "onCommand:androidStudio.reformatCode",
+    "onCommand:androidStudio.optimizeImports",
     "onCommand:androidStudio.installAndroidSdk",
     "onCommand:androidStudio.installJdk21",
     "onDebugResolve:android-kotlin",
@@ -568,6 +570,18 @@
         "title": "Apply Android Studio Theme & Font...",
         "category": "Android Studio",
         "icon": "$(color-mode)"
+      },
+      {
+        "command": "androidStudio.reformatCode",
+        "title": "Reformat Code (Kotlin / XML)",
+        "category": "Android Studio",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "androidStudio.optimizeImports",
+        "title": "Optimize Kotlin Imports",
+        "category": "Android Studio",
+        "icon": "$(sparkle)"
       }
     ],
     "menus": {
@@ -799,6 +813,18 @@
         "key": "ctrl+shift+p",
         "mac": "cmd+alt+p",
         "when": "resourceLangId == kotlin || resourceLangId == xml"
+      },
+      {
+        "command": "androidStudio.reformatCode",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "resourceLangId == kotlin || resourceLangId == xml"
+      },
+      {
+        "command": "androidStudio.optimizeImports",
+        "key": "ctrl+alt+o",
+        "mac": "cmd+alt+o",
+        "when": "resourceLangId == kotlin"
       }
     ],
     "configuration": {

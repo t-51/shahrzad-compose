@@ -28,7 +28,13 @@ import { AndroidPreviewWebviewProvider } from './preview/previewWebviewProvider'
 import { AndroidKotlinIntelliSenseProvider } from './providers/androidCompletionProvider';
 import { AndroidColorProvider, AndroidGutterDecorator } from './providers/androidGutterAndColorProvider';
 import { KotlinAndroidCodeLensProvider } from './providers/codeLensProvider';
-import { KotlinAndroidFormattingProvider } from './providers/kotlinFormatter';
+import {
+  formatAndroidXml,
+  formatKotlinDocument,
+  KotlinAndroidFormattingProvider,
+  optimizeKotlinImports,
+  XmlAndroidFormattingProvider,
+} from './providers/kotlinFormatter';
 import { StatusBarManager } from './providers/statusBarManager';
 import { AndroidProjectTreeProvider } from './views/androidProjectTree';
 import { DeviceFileExplorerTreeProvider, DeviceFileNode } from './views/deviceFileExplorerTree';
@@ -52,6 +58,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const lspManager = new KotlinLspManager(context, state, gradle);
   const intelliSenseProvider = new AndroidKotlinIntelliSenseProvider(state);
   const formattingProvider = new KotlinAndroidFormattingProvider();
+  const xmlFormattingProvider = new XmlAndroidFormattingProvider();
   const colorProvider = new AndroidColorProvider();
   const gutterDecorator = new AndroidGutterDecorator(state);
   const previewProvider = new AndroidPreviewWebviewProvider(state, adb);
@@ -114,6 +121,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.languages.registerDocumentRangeFormattingEditProvider(
       { language: 'kotlin' },
       formattingProvider
+    ),
+    vscode.languages.registerDocumentFormattingEditProvider(
+      { language: 'xml' },
+      xmlFormattingProvider
     ),
     vscode.languages.registerColorProvider(
       [{ language: 'kotlin' }, { language: 'xml' }],
@@ -623,6 +634,44 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     vscode.commands.registerCommand('androidStudio.pairWifiAdbQr', async () => {
       await adbQrWebview.open();
+    }),
+
+    vscode.commands.registerCommand('androidStudio.reformatCode', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+      const doc = editor.document;
+      const indentSize = getExtensionConfig().formattingIndentSize || 4;
+      let edits: vscode.TextEdit[] = [];
+      if (doc.languageId === 'kotlin' || doc.fileName.endsWith('.kt') || doc.fileName.endsWith('.kts')) {
+        edits = formatKotlinDocument(doc, { tabSize: indentSize, insertSpaces: true });
+      } else if (doc.languageId === 'xml' || doc.fileName.endsWith('.xml')) {
+        const orig = doc.getText();
+        const next = formatAndroidXml(orig, indentSize);
+        if (next !== orig) {
+          const last = doc.lineCount - 1;
+          edits = [vscode.TextEdit.replace(new vscode.Range(0, 0, last, doc.lineAt(last).text.length), next)];
+        }
+      }
+      if (edits.length > 0) {
+        const wsEdit = new vscode.WorkspaceEdit();
+        wsEdit.set(doc.uri, edits);
+        await vscode.workspace.applyEdit(wsEdit);
+      }
+    }),
+
+    vscode.commands.registerCommand('androidStudio.optimizeImports', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) return;
+      const doc = editor.document;
+      if (doc.languageId !== 'kotlin' && !doc.fileName.endsWith('.kt')) return;
+      const orig = doc.getText();
+      const next = optimizeKotlinImports(orig);
+      if (next !== orig) {
+        const wsEdit = new vscode.WorkspaceEdit();
+        const last = doc.lineCount - 1;
+        wsEdit.replace(doc.uri, new vscode.Range(0, 0, last, doc.lineAt(last).text.length), next);
+        await vscode.workspace.applyEdit(wsEdit);
+      }
     }),
 
     vscode.commands.registerCommand('androidStudio.applyThemeAndFont', async () => {
