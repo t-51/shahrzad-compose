@@ -4,12 +4,24 @@ export type ProjectTemplateKind =
   | 'compose-drawer'
   | 'compose-list-detail'
   | 'compose-mvvm'
+  | 'compose-clean-arch'
+  | 'compose-mvi'
   | 'compose-login'
   | 'xml-views'
   | 'xml-bottom-nav'
+  | 'java-android'
+  | 'kmp-compose'
+  | 'kotlin-jvm'
+  | 'java-jvm'
   | 'no-activity';
 
-export type ProjectTemplateCategory = 'compose' | 'views' | 'architecture' | 'minimal';
+export type ProjectTemplateCategory =
+  | 'compose'
+  | 'views'
+  | 'architecture'
+  | 'multiplatform'
+  | 'jvm'
+  | 'minimal';
 
 export interface ProjectTemplateMetadata {
   id: ProjectTemplateKind;
@@ -64,6 +76,22 @@ export const PROJECT_TEMPLATE_CATALOG: ProjectTemplateMetadata[] = [
     features: ['ViewModel', 'StateFlow', 'Repository', 'Compose UI'],
   },
   {
+    id: 'compose-clean-arch',
+    name: 'Clean Architecture App',
+    category: 'architecture',
+    badge: 'Architecture • Clean',
+    shortDescription: '3-layer Clean Architecture (Domain UseCases, Data Repository, Presentation ViewModel + Compose UI).',
+    features: ['Domain Layer', 'UseCases', 'Repository', 'Compose UI'],
+  },
+  {
+    id: 'compose-mvi',
+    name: 'MVI Architecture App',
+    category: 'architecture',
+    badge: 'Architecture • MVI',
+    shortDescription: 'Unidirectional Model-View-Intent (Contract: State, Intent, Effect) with ViewModel and Compose UI.',
+    features: ['MVI Contract', 'StateFlow', 'Side Effects', 'Compose UI'],
+  },
+  {
     id: 'compose-login',
     name: 'Login & Auth App',
     category: 'architecture',
@@ -86,6 +114,38 @@ export const PROJECT_TEMPLATE_CATALOG: ProjectTemplateMetadata[] = [
     badge: 'Views • Fragments',
     shortDescription: 'XML Activity hosting BottomNavigationView with 3 Fragments and ViewBinding.',
     features: ['BottomNavigationView', '3 Fragments', 'ViewBinding', 'XML Menus'],
+  },
+  {
+    id: 'java-android',
+    name: 'Empty Views Activity (Java)',
+    category: 'views',
+    badge: 'Android • Java',
+    shortDescription: 'Classic Android AppCompatActivity written in Java with XML layout and ViewBinding.',
+    features: ['Java', 'AppCompatActivity', 'activity_main.xml', 'ViewBinding'],
+  },
+  {
+    id: 'kmp-compose',
+    name: 'Kotlin Multiplatform (Compose KMP)',
+    category: 'multiplatform',
+    badge: 'KMP • Android + iOS + Desktop',
+    shortDescription: 'Shared Compose Multiplatform UI across Android, iOS, and Desktop targets with commonMain.',
+    features: ['commonMain', 'androidMain', 'iosMain', 'Compose Multiplatform'],
+  },
+  {
+    id: 'kotlin-jvm',
+    name: 'Empty Kotlin Project (JVM)',
+    category: 'jvm',
+    badge: 'Pure Kotlin • Console',
+    shortDescription: 'Lightweight pure Kotlin Gradle project with Main.kt and JUnit test — ideal for learning & CLI apps.',
+    features: ['Pure Kotlin', 'Gradle Kotlin DSL', 'Main.kt', 'JUnit 5'],
+  },
+  {
+    id: 'java-jvm',
+    name: 'Empty Java Project (JVM)',
+    category: 'jvm',
+    badge: 'Pure Java • Console',
+    shortDescription: 'Lightweight pure Java Gradle project with Main.java and JUnit test — no Android dependencies.',
+    features: ['Pure Java', 'Gradle Kotlin DSL', 'Main.java', 'JUnit 5'],
   },
   {
     id: 'no-activity',
@@ -121,11 +181,17 @@ export type ComponentKind =
   | 'xml-layout';
 
 function isXmlTemplate(template: ProjectTemplateKind): boolean {
-  return template === 'xml-views' || template === 'xml-bottom-nav';
+  return template === 'xml-views' || template === 'xml-bottom-nav' || template === 'java-android';
 }
 
 function isComposeTemplate(template: ProjectTemplateKind): boolean {
-  return !isXmlTemplate(template) && template !== 'no-activity';
+  return (
+    !isXmlTemplate(template) &&
+    template !== 'no-activity' &&
+    template !== 'kotlin-jvm' &&
+    template !== 'java-jvm' &&
+    template !== 'kmp-compose'
+  );
 }
 
 function usesNavigationCompose(template: ProjectTemplateKind): boolean {
@@ -138,12 +204,27 @@ function usesNavigationCompose(template: ProjectTemplateKind): boolean {
 }
 
 function usesViewModelCompose(template: ProjectTemplateKind): boolean {
-  return template === 'compose-mvvm' || template === 'compose-list-detail';
+  return (
+    template === 'compose-mvvm' ||
+    template === 'compose-list-detail' ||
+    template === 'compose-clean-arch' ||
+    template === 'compose-mvi'
+  );
 }
 
 export function buildAndroidProjectFiles(opts: ProjectTemplateOptions): GeneratedFile[] {
   const pkgPath = opts.packageName.replace(/\./g, '/');
   const safeName = opts.appName.replace(/[^A-Za-z0-9]/g, '') || 'MyAndroidApp';
+
+  if (opts.template === 'kotlin-jvm') {
+    return buildKotlinJvmFiles(opts, pkgPath);
+  }
+  if (opts.template === 'java-jvm') {
+    return buildJavaJvmFiles(opts, pkgPath);
+  }
+  if (opts.template === 'kmp-compose') {
+    return buildKmpComposeFiles(opts, pkgPath, safeName);
+  }
   const compileSdk = opts.compileSdk ?? 35;
   const targetSdk = opts.targetSdk ?? compileSdk;
   const useCompose = isComposeTemplate(opts.template);
@@ -452,6 +533,8 @@ fun ${safeName}Theme(
     files.push(...buildXmlViewsFiles(opts, pkgPath));
   } else if (opts.template === 'xml-bottom-nav') {
     files.push(...buildXmlBottomNavFiles(opts, pkgPath));
+  } else if (opts.template === 'java-android') {
+    files.push(...buildJavaAndroidFiles(opts, pkgPath));
   }
 
   return files;
@@ -463,6 +546,10 @@ function buildComposeTemplateFiles(
   safeName: string
 ): GeneratedFile[] {
   switch (opts.template) {
+    case 'compose-clean-arch':
+      return buildCleanArchFiles(opts, pkgPath, safeName);
+    case 'compose-mvi':
+      return buildMviFiles(opts, pkgPath, safeName);
     case 'compose-bottom-nav':
       return [
         {
@@ -1730,4 +1817,702 @@ class ${cleanName} : BroadcastReceiver() {
 `,
       };
   }
+}
+
+function buildKotlinJvmFiles(opts: ProjectTemplateOptions, pkgPath: string): GeneratedFile[] {
+  return [
+    {
+      relativePath: 'settings.gradle.kts',
+      content: `rootProject.name = "${opts.appName}"\n`,
+    },
+    {
+      relativePath: 'gradle.properties',
+      content: `org.gradle.jvmargs=-Xmx1024m\nkotlin.code.style=official\n`,
+    },
+    {
+      relativePath: 'build.gradle.kts',
+      content: `plugins {
+    kotlin("jvm") version "2.1.0"
+    application
+}
+
+group = "${opts.packageName}"
+version = "1.0.0"
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+application {
+    mainClass.set("${opts.packageName}.MainKt")
+}
+`,
+    },
+    {
+      relativePath: `src/main/kotlin/${pkgPath}/Main.kt`,
+      content: `package ${opts.packageName}
+
+fun main() {
+    println("Hello from ${opts.appName} (Kotlin JVM)!")
+}
+`,
+    },
+    {
+      relativePath: `src/test/kotlin/${pkgPath}/MainTest.kt`,
+      content: `package ${opts.packageName}
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class MainTest {
+    @Test
+    fun sampleTest() {
+        assertEquals(4, 2 + 2)
+    }
+}
+`,
+    },
+  ];
+}
+
+function buildJavaJvmFiles(opts: ProjectTemplateOptions, pkgPath: string): GeneratedFile[] {
+  return [
+    {
+      relativePath: 'settings.gradle.kts',
+      content: `rootProject.name = "${opts.appName}"\n`,
+    },
+    {
+      relativePath: 'gradle.properties',
+      content: `org.gradle.jvmargs=-Xmx1024m\n`,
+    },
+    {
+      relativePath: 'build.gradle.kts',
+      content: `plugins {
+    java
+    application
+}
+
+group = "${opts.packageName}"
+version = "1.0.0"
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(17))
+    }
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+application {
+    mainClass.set("${opts.packageName}.Main")
+}
+`,
+    },
+    {
+      relativePath: `src/main/java/${pkgPath}/Main.java`,
+      content: `package ${opts.packageName};
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("Hello from ${opts.appName} (Java JVM)!");
+    }
+}
+`,
+    },
+    {
+      relativePath: `src/test/java/${pkgPath}/MainTest.java`,
+      content: `package ${opts.packageName};
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class MainTest {
+    @Test
+    void sampleTest() {
+        assertEquals(4, 2 + 2);
+    }
+}
+`,
+    },
+  ];
+}
+
+function buildKmpComposeFiles(
+  opts: ProjectTemplateOptions,
+  pkgPath: string,
+  safeName: string
+): GeneratedFile[] {
+  const compileSdk = opts.compileSdk ?? 35;
+  const targetSdk = opts.targetSdk ?? compileSdk;
+  return [
+    {
+      relativePath: 'settings.gradle.kts',
+      content: `rootProject.name = "${safeName}"
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+include(":composeApp")
+`,
+    },
+    {
+      relativePath: 'gradle.properties',
+      content: `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+kotlin.code.style=official
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+`,
+    },
+    {
+      relativePath: 'gradle/libs.versions.toml',
+      content: `[versions]
+agp = "8.7.3"
+kotlin = "2.1.0"
+compose-multiplatform = "1.7.3"
+androidx-activityCompose = "1.9.3"
+
+[libraries]
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activityCompose" }
+
+[plugins]
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+`,
+    },
+    {
+      relativePath: 'build.gradle.kts',
+      content: `plugins {
+    alias(libs.plugins.androidApplication) apply false
+    alias(libs.plugins.composeMultiplatform) apply false
+    alias(libs.plugins.composeCompiler) apply false
+    alias(libs.plugins.kotlinMultiplatform) apply false
+}
+`,
+    },
+    {
+      relativePath: 'composeApp/build.gradle.kts',
+      content: `import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.androidApplication)
+    alias(libs.plugins.composeMultiplatform)
+    alias(libs.plugins.composeCompiler)
+}
+
+kotlin {
+    androidTarget {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    listOf(
+        iosX64(),
+        iosArm64(),
+        iosSimulatorArm64()
+    ).forEach { iosTarget ->
+        iosTarget.binaries.framework {
+            baseName = "ComposeApp"
+            isStatic = true
+        }
+    }
+
+    jvm("desktop")
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(compose.runtime)
+            implementation(compose.foundation)
+            implementation(compose.material3)
+            implementation(compose.ui)
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
+        }
+    }
+}
+
+android {
+    namespace = "${opts.packageName}"
+    compileSdk = ${compileSdk}
+
+    defaultConfig {
+        applicationId = "${opts.packageName}"
+        minSdk = ${opts.minSdk}
+        targetSdk = ${targetSdk}
+        versionCode = 1
+        versionName = "1.0"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+`,
+    },
+    {
+      relativePath: 'composeApp/src/androidMain/AndroidManifest.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:label="${opts.appName}"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+`,
+    },
+    {
+      relativePath: `composeApp/src/commonMain/kotlin/${pkgPath}/App.kt`,
+      content: `package ${opts.packageName}
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun App() {
+    MaterialTheme {
+        var count by remember { mutableStateOf(0) }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Shahrzad Compose KMP", style = MaterialTheme.typography.headlineSmall)
+            Button(onClick = { count++ }, modifier = Modifier.padding(top = 12.dp)) {
+                Text("Clicked \$count times")
+            }
+        }
+    }
+}
+`,
+    },
+    {
+      relativePath: `composeApp/src/androidMain/kotlin/${pkgPath}/MainActivity.kt`,
+      content: `package ${opts.packageName}
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            App()
+        }
+    }
+}
+`,
+    },
+    {
+      relativePath: `composeApp/src/iosMain/kotlin/${pkgPath}/MainViewController.kt`,
+      content: `package ${opts.packageName}
+
+import androidx.compose.ui.window.ComposeUIViewController
+
+fun MainViewController() = ComposeUIViewController { App() }
+`,
+    },
+  ];
+}
+
+function buildJavaAndroidFiles(opts: ProjectTemplateOptions, pkgPath: string): GeneratedFile[] {
+  return [
+    {
+      relativePath: 'app/src/main/res/layout/activity_main.xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/titleText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="${opts.appName} (Java)"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/actionBtn"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="Click Me" />
+
+</LinearLayout>
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/MainActivity.java`,
+      content: `package ${opts.packageName};
+
+import android.os.Bundle;
+import androidx.appcompat.app.AppCompatActivity;
+import ${opts.packageName}.databinding.ActivityMainBinding;
+
+public class MainActivity extends AppCompatActivity {
+    private ActivityMainBinding binding;
+    private int count = 0;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        binding = ActivityMainBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+
+        binding.actionBtn.setOnClickListener(v -> {
+            count++;
+            binding.titleText.setText("Clicked " + count + " times");
+        });
+    }
+}
+`,
+    },
+  ];
+}
+
+function buildCleanArchFiles(
+  opts: ProjectTemplateOptions,
+  pkgPath: string,
+  safeName: string
+): GeneratedFile[] {
+  return [
+    {
+      relativePath: `app/src/main/java/${pkgPath}/domain/model/TaskItem.kt`,
+      content: `package ${opts.packageName}.domain.model
+
+data class TaskItem(
+    val id: Int,
+    val title: String,
+    val completed: Boolean = false
+)
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/domain/repository/TaskRepository.kt`,
+      content: `package ${opts.packageName}.domain.repository
+
+import ${opts.packageName}.domain.model.TaskItem
+
+interface TaskRepository {
+    suspend fun getTasks(): List<TaskItem>
+}
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/domain/usecase/GetTasksUseCase.kt`,
+      content: `package ${opts.packageName}.domain.usecase
+
+import ${opts.packageName}.domain.model.TaskItem
+import ${opts.packageName}.domain.repository.TaskRepository
+
+class GetTasksUseCase(private val repository: TaskRepository) {
+    suspend operator fun invoke(): List<TaskItem> = repository.getTasks()
+}
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/data/repository/TaskRepositoryImpl.kt`,
+      content: `package ${opts.packageName}.data.repository
+
+import ${opts.packageName}.domain.model.TaskItem
+import ${opts.packageName}.domain.repository.TaskRepository
+
+class TaskRepositoryImpl : TaskRepository {
+    override suspend fun getTasks(): List<TaskItem> = listOf(
+        TaskItem(1, "Domain Layer Ready", true),
+        TaskItem(2, "Data Repository Ready", true),
+        TaskItem(3, "Presentation Compose UI", false)
+    )
+}
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/presentation/TaskViewModel.kt`,
+      content: `package ${opts.packageName}.presentation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import ${opts.packageName}.data.repository.TaskRepositoryImpl
+import ${opts.packageName}.domain.model.TaskItem
+import ${opts.packageName}.domain.usecase.GetTasksUseCase
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class TaskViewModel(
+    private val getTasksUseCase: GetTasksUseCase = GetTasksUseCase(TaskRepositoryImpl())
+) : ViewModel() {
+    private val _tasks = MutableStateFlow<List<TaskItem>>(emptyList())
+    val tasks: StateFlow<List<TaskItem>> = _tasks.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _tasks.value = getTasksUseCase()
+        }
+    }
+}
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/MainActivity.kt`,
+      content: `package ${opts.packageName}
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import ${opts.packageName}.presentation.TaskViewModel
+import ${opts.packageName}.ui.theme.${safeName}Theme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            ${safeName}Theme {
+                CleanArchScreen()
+            }
+        }
+    }
+}
+
+@Composable
+fun CleanArchScreen(vm: TaskViewModel = viewModel()) {
+    val tasks by vm.tasks.collectAsState()
+    Scaffold { innerPadding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Clean Architecture", style = MaterialTheme.typography.headlineSmall)
+            tasks.forEach { task ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(task.title, modifier = Modifier.padding(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun CleanArchPreview() {
+    ${safeName}Theme {
+        CleanArchScreen()
+    }
+}
+`,
+    },
+  ];
+}
+
+function buildMviFiles(
+  opts: ProjectTemplateOptions,
+  pkgPath: string,
+  safeName: string
+): GeneratedFile[] {
+  return [
+    {
+      relativePath: `app/src/main/java/${pkgPath}/mvi/CounterContract.kt`,
+      content: `package ${opts.packageName}.mvi
+
+data class CounterState(
+    val count: Int = 0
+)
+
+sealed interface CounterIntent {
+    data object Increment : CounterIntent
+    data object Decrement : CounterIntent
+    data object Reset : CounterIntent
+}
+
+sealed interface CounterEffect {
+    data class ShowMessage(val text: String) : CounterEffect
+}
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/mvi/CounterViewModel.kt`,
+      content: `package ${opts.packageName}.mvi
+
+import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+
+class CounterViewModel : ViewModel() {
+    private val _state = MutableStateFlow(CounterState())
+    val state: StateFlow<CounterState> = _state.asStateFlow()
+
+    private val _effects = Channel<CounterEffect>(Channel.BUFFERED)
+    val effects = _effects.receiveAsFlow()
+
+    fun onIntent(intent: CounterIntent) {
+        when (intent) {
+            CounterIntent.Increment -> _state.update { it.copy(count = it.count + 1) }
+            CounterIntent.Decrement -> _state.update { it.copy(count = maxOf(0, it.count - 1)) }
+            CounterIntent.Reset -> {
+                _state.value = CounterState(0)
+                _effects.trySend(CounterEffect.ShowMessage("Counter reset"))
+            }
+        }
+    }
+}
+`,
+    },
+    {
+      relativePath: `app/src/main/java/${pkgPath}/MainActivity.kt`,
+      content: `package ${opts.packageName}
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import ${opts.packageName}.mvi.CounterIntent
+import ${opts.packageName}.mvi.CounterViewModel
+import ${opts.packageName}.ui.theme.${safeName}Theme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            ${safeName}Theme {
+                MviCounterScreen()
+            }
+        }
+    }
+}
+
+@Composable
+fun MviCounterScreen(vm: CounterViewModel = viewModel()) {
+    val state by vm.state.collectAsState()
+    Scaffold { innerPadding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("MVI Count: \${state.count}", style = MaterialTheme.typography.headlineMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 16.dp)) {
+                Button(onClick = { vm.onIntent(CounterIntent.Decrement) }) { Text("-") }
+                Button(onClick = { vm.onIntent(CounterIntent.Increment) }) { Text("+") }
+                Button(onClick = { vm.onIntent(CounterIntent.Reset) }) { Text("Reset") }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun MviCounterPreview() {
+    ${safeName}Theme {
+        MviCounterScreen()
+    }
+}
+`,
+    },
+  ];
 }

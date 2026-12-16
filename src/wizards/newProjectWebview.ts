@@ -633,14 +633,22 @@ export class NewProjectWebview {
       'compose-login': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="2" width="56" height="92" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="2"/><circle cx="32" cy="22" r="7" fill="#3DDC84" fill-opacity="0.45"/><rect x="12" y="36" width="40" height="9" rx="3" fill="currentColor" fill-opacity="0.2"/><rect x="12" y="49" width="40" height="9" rx="3" fill="currentColor" fill-opacity="0.2"/><rect x="12" y="64" width="40" height="11" rx="4" fill="#3DDC84" fill-opacity="0.8"/></svg>',
       'xml-views': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="2" width="56" height="92" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="2"/><rect x="10" y="14" width="44" height="18" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-dasharray="3 2"/><rect x="14" y="40" width="36" height="12" rx="3" fill="currentColor" fill-opacity="0.25"/></svg>',
       'xml-bottom-nav': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="2" width="56" height="92" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="2"/><rect x="10" y="14" width="44" height="52" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="3 2"/><rect x="8" y="74" width="48" height="12" rx="2" fill="currentColor" fill-opacity="0.25"/></svg>',
+      'compose-clean-arch': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="2" width="56" height="92" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="2"/><rect x="12" y="14" width="40" height="18" rx="4" fill="#3DDC84" fill-opacity="0.28"/><rect x="12" y="38" width="40" height="18" rx="4" fill="#7F52FF" fill-opacity="0.28"/><rect x="12" y="62" width="40" height="18" rx="4" fill="currentColor" fill-opacity="0.22"/></svg>',
+      'compose-mvi': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="2" width="56" height="92" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="2"/><circle cx="32" cy="30" r="12" fill="none" stroke="#3DDC84" stroke-width="2.5"/><rect x="14" y="52" width="36" height="24" rx="4" fill="currentColor" fill-opacity="0.2"/></svg>',
+      'java-android': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="2" width="56" height="92" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="2"/><rect x="10" y="16" width="44" height="16" rx="4" fill="#E76F00" fill-opacity="0.35"/><rect x="10" y="38" width="44" height="36" rx="4" fill="currentColor" fill-opacity="0.16"/></svg>',
+      'kmp-compose': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="8" width="38" height="72" rx="6" fill="none" stroke="#7F52FF" stroke-width="2"/><rect x="22" y="16" width="38" height="72" rx="6" fill="#3DDC84" fill-opacity="0.18" stroke="#3DDC84" stroke-width="2"/></svg>',
+      'kotlin-jvm': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="6" y="14" width="52" height="68" rx="6" fill="none" stroke="#7F52FF" stroke-width="2"/><path d="M18 34 L30 48 L18 62 M34 62 L46 62" stroke="#7F52FF" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+      'java-jvm': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="6" y="14" width="52" height="68" rx="6" fill="none" stroke="#E76F00" stroke-width="2"/><path d="M18 34 L30 48 L18 62 M34 62 L46 62" stroke="#E76F00" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
       'no-activity': '<svg viewBox="0 0 64 96" width="56" height="84"><rect x="4" y="2" width="56" height="92" rx="8" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="4 3" stroke-width="2"/><line x1="20" y1="48" x2="44" y2="48" stroke="currentColor" stroke-opacity="0.45" stroke-width="2"/></svg>'
     };
 
     const CATEGORIES = [
       { id: 'all', label: 'All Templates' },
       { id: 'compose', label: 'Jetpack Compose' },
-      { id: 'views', label: 'Views (XML)' },
-      { id: 'architecture', label: 'Architecture & Auth' },
+      { id: 'views', label: 'Android Views & Java' },
+      { id: 'architecture', label: 'Architectures (MVVM / Clean / MVI)' },
+      { id: 'multiplatform', label: 'Kotlin Multiplatform (KMP)' },
+      { id: 'jvm', label: 'Pure Kotlin & Java' },
       { id: 'minimal', label: 'Minimal' }
     ];
 
