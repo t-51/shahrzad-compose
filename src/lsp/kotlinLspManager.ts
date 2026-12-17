@@ -604,9 +604,24 @@ export class KotlinLspManager {
     return undefined;
   }
 
+  private getLspStorageRoots(): string[] {
+    const roots = [this.context.globalStorageUri.fsPath];
+    const parent = path.dirname(this.context.globalStorageUri.fsPath);
+    try {
+      for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name.toLowerCase().endsWith('.android-studio-kotlin-vscode')) {
+          const full = path.join(parent, entry.name);
+          if (!roots.includes(full)) roots.push(full);
+        }
+      }
+    } catch {
+      // Ignore
+    }
+    return roots;
+  }
+
   private findManagedJetBrainsLsp(): string[] {
-    const base = path.join(this.context.globalStorageUri.fsPath, 'kotlin-lsp', 'jetbrains');
-    if (!fs.existsSync(base)) return [];
+    const results: string[] = [];
     const exeNames =
       process.platform === 'win32'
         ? [
@@ -619,33 +634,37 @@ export class KotlinLspManager {
             'kotlin-server.cmd',
           ]
         : ['intellij-server', 'kotlin-lsp.sh', 'kotlin-lsp', 'kotlin-server.sh', 'kotlin-server'];
-    const results: string[] = [];
     const pushCandidates = (dir: string) => {
       for (const exe of exeNames) {
         results.push(path.join(dir, exe));
         results.push(path.join(dir, 'bin', exe));
       }
     };
-    pushCandidates(base);
-    try {
-      for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-          pushCandidates(path.join(base, entry.name));
+    for (const root of this.getLspStorageRoots()) {
+      const base = path.join(root, 'kotlin-lsp', 'jetbrains');
+      if (!fs.existsSync(base)) continue;
+      pushCandidates(base);
+      try {
+        for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+          if (entry.isDirectory()) {
+            pushCandidates(path.join(base, entry.name));
+          }
         }
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Ignore
     }
     return results;
   }
 
   private findManagedKls(): string[] {
-    const base = path.join(this.context.globalStorageUri.fsPath, 'kotlin-lsp', 'kls');
     const exe = process.platform === 'win32' ? 'kotlin-language-server.bat' : 'kotlin-language-server';
-    return [
-      path.join(base, 'server', 'bin', exe),
-      path.join(base, 'bin', exe),
-    ];
+    const results: string[] = [];
+    for (const root of this.getLspStorageRoots()) {
+      const base = path.join(root, 'kotlin-lsp', 'kls');
+      results.push(path.join(base, 'server', 'bin', exe), path.join(base, 'bin', exe));
+    }
+    return results;
   }
 
   private async launchClient(server: ResolvedLspServer): Promise<void> {
