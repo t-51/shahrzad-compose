@@ -1388,6 +1388,41 @@ function checkKotlinFastSyntax(doc: vscode.TextDocument): vscode.Diagnostic[] {
     );
   }
 
+  // Unused import detection for .kt files
+  if (!isScript) {
+    const lines = text.split(/\r?\n/);
+    const importLines: Array<{ lineIdx: number; symbol: string; fqn: string }> = [];
+    const codeLines: string[] = [];
+    for (let li = 0; li < lines.length; li++) {
+      const m = lines[li].match(/^\s*import\s+([A-Za-z0-9_.]+)(?:\s+as\s+([A-Za-z0-9_]+))?\s*;?\s*$/);
+      if (m) {
+        const fqn = m[1];
+        if (!fqn.endsWith('.*')) {
+          const sym = m[2] || fqn.split('.').pop() || '';
+          if (sym) importLines.push({ lineIdx: li, symbol: sym, fqn });
+        }
+      } else if (!/^\s*package\s+/.test(lines[li])) {
+        // Strip line comments for usage check
+        codeLines.push(lines[li].replace(/\/\/.*$/, ''));
+      }
+    }
+    const codeBody = codeLines.join('\n');
+    for (const imp of importLines) {
+      const used = new RegExp(`\\b${imp.symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(codeBody);
+      if (!used) {
+        const lineText = doc.lineAt(imp.lineIdx).text;
+        const diag = new vscode.Diagnostic(
+          new vscode.Range(imp.lineIdx, 0, imp.lineIdx, lineText.length),
+          `Unused import '${imp.fqn}'`,
+          vscode.DiagnosticSeverity.Warning
+        );
+        diag.tags = [vscode.DiagnosticTag.Unnecessary];
+        diag.source = 'android-kotlin-syntax';
+        diags.push(diag);
+      }
+    }
+  }
+
   return diags;
 }
 
@@ -1400,26 +1435,59 @@ const COMPOSE_AUTO_IMPORTS: Array<{ pattern: RegExp; symbol: string; fqn: string
   { pattern: /\bpainterResource\s*\(/, symbol: 'painterResource', fqn: 'androidx.compose.ui.res.painterResource' },
   { pattern: /\bText\s*\(/, symbol: 'Text', fqn: 'androidx.compose.material3.Text' },
   { pattern: /\bButton\s*\(/, symbol: 'Button', fqn: 'androidx.compose.material3.Button' },
+  { pattern: /\bButtonDefaults\b/, symbol: 'ButtonDefaults', fqn: 'androidx.compose.material3.ButtonDefaults' },
+  { pattern: /\bCardDefaults\b/, symbol: 'CardDefaults', fqn: 'androidx.compose.material3.CardDefaults' },
+  { pattern: /\bOutlinedTextFieldDefaults\b/, symbol: 'OutlinedTextFieldDefaults', fqn: 'androidx.compose.material3.OutlinedTextFieldDefaults' },
+  { pattern: /\bTextFieldDefaults\b/, symbol: 'TextFieldDefaults', fqn: 'androidx.compose.material3.TextFieldDefaults' },
+  { pattern: /\bTopAppBarDefaults\b/, symbol: 'TopAppBarDefaults', fqn: 'androidx.compose.material3.TopAppBarDefaults' },
+  { pattern: /\bIconButton\s*\(/, symbol: 'IconButton', fqn: 'androidx.compose.material3.IconButton' },
+  { pattern: /\bTextButton\s*\(/, symbol: 'TextButton', fqn: 'androidx.compose.material3.TextButton' },
+  { pattern: /\bOutlinedButton\s*\(/, symbol: 'OutlinedButton', fqn: 'androidx.compose.material3.OutlinedButton' },
+  { pattern: /\bElevatedButton\s*\(/, symbol: 'ElevatedButton', fqn: 'androidx.compose.material3.ElevatedButton' },
   { pattern: /\bOutlinedTextField\s*\(/, symbol: 'OutlinedTextField', fqn: 'androidx.compose.material3.OutlinedTextField' },
   { pattern: /\bCard\s*[({]/, symbol: 'Card', fqn: 'androidx.compose.material3.Card' },
   { pattern: /\bSurface\s*[({]/, symbol: 'Surface', fqn: 'androidx.compose.material3.Surface' },
   { pattern: /\bScaffold\s*[({]/, symbol: 'Scaffold', fqn: 'androidx.compose.material3.Scaffold' },
+  { pattern: /\bTopAppBar\s*\(/, symbol: 'TopAppBar', fqn: 'androidx.compose.material3.TopAppBar' },
   { pattern: /\bIcon\s*\(/, symbol: 'Icon', fqn: 'androidx.compose.material3.Icon' },
+  { pattern: /\bIcons\b/, symbol: 'Icons', fqn: 'androidx.compose.material.icons.Icons' },
   { pattern: /\bSwitch\s*\(/, symbol: 'Switch', fqn: 'androidx.compose.material3.Switch' },
   { pattern: /\bCheckbox\s*\(/, symbol: 'Checkbox', fqn: 'androidx.compose.material3.Checkbox' },
   { pattern: /\bFloatingActionButton\s*[({]/, symbol: 'FloatingActionButton', fqn: 'androidx.compose.material3.FloatingActionButton' },
+  { pattern: /\bHorizontalDivider\s*\(/, symbol: 'HorizontalDivider', fqn: 'androidx.compose.material3.HorizontalDivider' },
+  { pattern: /\bCircularProgressIndicator\s*\(/, symbol: 'CircularProgressIndicator', fqn: 'androidx.compose.material3.CircularProgressIndicator' },
   { pattern: /\bLazyColumn\s*[({]/, symbol: 'LazyColumn', fqn: 'androidx.compose.foundation.lazy.LazyColumn' },
   { pattern: /\bLazyRow\s*[({]/, symbol: 'LazyRow', fqn: 'androidx.compose.foundation.lazy.LazyRow' },
   { pattern: /\bComposable\b/, symbol: 'Composable', fqn: 'androidx.compose.runtime.Composable' },
   { pattern: /\bremember\s*[({]/, symbol: 'remember', fqn: 'androidx.compose.runtime.remember' },
   { pattern: /\bmutableStateOf\s*\(/, symbol: 'mutableStateOf', fqn: 'androidx.compose.runtime.mutableStateOf' },
   { pattern: /\bLaunchedEffect\s*\(/, symbol: 'LaunchedEffect', fqn: 'androidx.compose.runtime.LaunchedEffect' },
+  { pattern: /\bcollectAsState\s*\(/, symbol: 'collectAsState', fqn: 'androidx.compose.runtime.collectAsState' },
+  { pattern: /\bColor\b/, symbol: 'Color', fqn: 'androidx.compose.ui.graphics.Color' },
+  { pattern: /\bFontWeight\b/, symbol: 'FontWeight', fqn: 'androidx.compose.ui.text.font.FontWeight' },
+  { pattern: /\bFontStyle\b/, symbol: 'FontStyle', fqn: 'androidx.compose.ui.text.font.FontStyle' },
+  { pattern: /\bTextAlign\b/, symbol: 'TextAlign', fqn: 'androidx.compose.ui.text.style.TextAlign' },
+  { pattern: /\bContentScale\b/, symbol: 'ContentScale', fqn: 'androidx.compose.ui.layout.ContentScale' },
+  { pattern: /\bRoundedCornerShape\s*\(/, symbol: 'RoundedCornerShape', fqn: 'androidx.compose.foundation.shape.RoundedCornerShape' },
+  { pattern: /\bCircleShape\b/, symbol: 'CircleShape', fqn: 'androidx.compose.foundation.shape.CircleShape' },
+  { pattern: /\bBorderStroke\s*\(/, symbol: 'BorderStroke', fqn: 'androidx.compose.foundation.BorderStroke' },
+  { pattern: /\bKeyboardOptions\s*\(/, symbol: 'KeyboardOptions', fqn: 'androidx.compose.foundation.text.KeyboardOptions' },
+  { pattern: /\bKeyboardType\b/, symbol: 'KeyboardType', fqn: 'androidx.compose.ui.text.input.KeyboardType' },
+  { pattern: /\bImeAction\b/, symbol: 'ImeAction', fqn: 'androidx.compose.ui.text.input.ImeAction' },
   { pattern: /\bModifier\b/, symbol: 'Modifier', fqn: 'androidx.compose.ui.Modifier' },
   { pattern: /\bAlignment\b/, symbol: 'Alignment', fqn: 'androidx.compose.ui.Alignment' },
   { pattern: /\bArrangement\b/, symbol: 'Arrangement', fqn: 'androidx.compose.foundation.layout.Arrangement' },
   { pattern: /\.fillMaxSize\s*\(/, symbol: 'fillMaxSize', fqn: 'androidx.compose.foundation.layout.fillMaxSize' },
   { pattern: /\.fillMaxWidth\s*\(/, symbol: 'fillMaxWidth', fqn: 'androidx.compose.foundation.layout.fillMaxWidth' },
+  { pattern: /\.fillMaxHeight\s*\(/, symbol: 'fillMaxHeight', fqn: 'androidx.compose.foundation.layout.fillMaxHeight' },
   { pattern: /\.padding\s*\(/, symbol: 'padding', fqn: 'androidx.compose.foundation.layout.padding' },
+  { pattern: /\.size\s*\(/, symbol: 'size', fqn: 'androidx.compose.foundation.layout.size' },
+  { pattern: /\.width\s*\(/, symbol: 'width', fqn: 'androidx.compose.foundation.layout.width' },
+  { pattern: /\.height\s*\(/, symbol: 'height', fqn: 'androidx.compose.foundation.layout.height' },
+  { pattern: /\.background\s*\(/, symbol: 'background', fqn: 'androidx.compose.foundation.background' },
+  { pattern: /\.border\s*\(/, symbol: 'border', fqn: 'androidx.compose.foundation.border' },
+  { pattern: /\.clickable\s*[({]/, symbol: 'clickable', fqn: 'androidx.compose.foundation.clickable' },
+  { pattern: /\.clip\s*\(/, symbol: 'clip', fqn: 'androidx.compose.ui.draw.clip' },
   { pattern: /\.safeDrawingPadding\s*\(/, symbol: 'safeDrawingPadding', fqn: 'androidx.compose.foundation.layout.safeDrawingPadding' },
   { pattern: /\.statusBarsPadding\s*\(/, symbol: 'statusBarsPadding', fqn: 'androidx.compose.foundation.layout.statusBarsPadding' },
   { pattern: /\.navigationBarsPadding\s*\(/, symbol: 'navigationBarsPadding', fqn: 'androidx.compose.foundation.layout.navigationBarsPadding' },

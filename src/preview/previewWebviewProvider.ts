@@ -1135,7 +1135,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   .node-FrameLayout {
     display: grid;
     grid-template-areas: "stack";
-    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-content: stretch;
     justify-items: start;
     align-items: start;
     position: relative;
@@ -1936,9 +1938,19 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     if (node.attrs.layout_constraintStart_toStartOf === 'parent' && node.attrs.layout_constraintEnd_toEndOf === 'parent') {
       styles.push('align-self: center');
     }
-    if (node.attrs.justifyContent) styles.push(`justify-content: ${node.attrs.justifyContent}`);
-    if (node.attrs.alignItems) styles.push(`align-items: ${node.attrs.alignItems}`);
-    if (node.attrs.alignSelf) styles.push(`align-self: ${node.attrs.alignSelf}`);
+    if (node.attrs.justifyContent) {
+      styles.push(`justify-content: ${node.attrs.justifyContent}`);
+      if (node.kind === 'FrameLayout') {
+        styles.push(`justify-items: ${node.attrs.justifyContent}`);
+      }
+    }
+    if (node.attrs.alignItems) {
+      styles.push(`align-items: ${node.attrs.alignItems}`);
+    }
+    if (node.attrs.alignSelf) {
+      styles.push(`align-self: ${node.attrs.alignSelf}`);
+      styles.push(`justify-self: ${node.attrs.alignSelf}`);
+    }
     if (node.attrs.gap) styles.push(`gap: ${node.attrs.gap}`);
     if (node.attrs.flexWeight) styles.push(`flex: ${node.attrs.flexWeight}`);
     if (node.attrs.offsetX || node.attrs.offsetY) {
@@ -1968,7 +1980,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     else if (node.attrs.layout_width?.endsWith('dp')) styles.push(`width: ${cssVal(node.attrs.layout_width)}`);
 
     if (node.attrs.heightPercent) styles.push(`height: ${node.attrs.heightPercent}`);
-    else if (node.attrs.layout_height === 'match_parent') styles.push('flex: 1');
+    else if (node.attrs.layout_height === 'match_parent') styles.push('flex: 1; height: 100%');
     else if (node.attrs.layout_height?.endsWith('dp')) styles.push(`height: ${cssVal(node.attrs.layout_height)}`);
 
     if (node.attrs.isSpacer === 'true') styles.push('flex-shrink: 0');

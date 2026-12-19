@@ -112,7 +112,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.languages.registerDefinitionProvider({ language: 'kotlin' }, intelliSenseProvider),
     vscode.languages.registerHoverProvider({ language: 'kotlin' }, intelliSenseProvider),
     vscode.languages.registerCodeActionsProvider({ language: 'kotlin' }, intelliSenseProvider, {
-      providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+      providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.Refactor],
     }),
     vscode.languages.registerDocumentFormattingEditProvider(
       { language: 'kotlin' },

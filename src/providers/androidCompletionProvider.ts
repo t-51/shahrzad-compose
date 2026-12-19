@@ -19,6 +19,7 @@ import {
 } from '../android/resourceIndexer';
 import { AndroidStudioState } from '../core/state';
 import { pathStartsWith } from '../core/windowsShell';
+import { scanComposeCalls } from '../preview/composeMutator';
 
 const RESOURCE_TYPES: Array<{ type: AndroidResourceType; detail: string }> = [
   { type: 'string', detail: 'res/values/strings.xml' },
@@ -203,6 +204,37 @@ export class AndroidKotlinIntelliSenseProvider
       });
     }
 
+    // 3b. Compose & Kotlin Member / Property completions (ButtonDefaults., Color., Alignment., Modifier., etc.)
+    const memberMatch = linePrefix.match(/([A-Za-z_][A-Za-z0-9_.]*)\.([A-Za-z0-9_]*)$/);
+    if (memberMatch) {
+      const receiver = memberMatch[1];
+      const memberPrefix = memberMatch[2].toLowerCase();
+      const memberDefs = COMPOSE_MEMBER_COMPLETIONS[receiver];
+      if (memberDefs && memberDefs.length > 0) {
+        const docText = document.getText();
+        const rootSymbol = receiver.split('.')[0];
+        const rootFqn = COMPOSE_RECEIVER_IMPORTS[receiver] ?? COMPOSE_RECEIVER_IMPORTS[rootSymbol];
+        const importEdit = rootFqn ? createImportEditIfMissing(document, docText, rootFqn) : undefined;
+        return memberDefs
+          .filter((m) => !memberPrefix || m.name.toLowerCase().startsWith(memberPrefix))
+          .map((m, idx) => {
+            const item = new vscode.CompletionItem(
+              m.name,
+              m.isMethod ? vscode.CompletionItemKind.Method : vscode.CompletionItemKind.Property
+            );
+            item.detail = m.detail;
+            item.sortText = `${String(idx).padStart(3, '0')}_${m.name}`;
+            if (m.snippet) {
+              item.insertText = new vscode.SnippetString(m.snippet);
+            }
+            if (importEdit) {
+              item.additionalTextEdits = [importEdit];
+            }
+            return item;
+          });
+      }
+    }
+
     // 4. Auto-import completions across catalog, workspace Kotlin sources, and synced JARs
     if (/^\s*import\s+/.test(linePrefix)) return [];
     const wordRange = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*/);
@@ -334,47 +366,149 @@ export class AndroidKotlinIntelliSenseProvider
         mergedCandidates.push(c);
       }
     }
-    if (mergedCandidates.length === 0) return actions;
+    if (mergedCandidates.length === 0 && !lineText.trim().startsWith('import ')) {
+      // Still continue to Compose Refactor actions below
+    } else {
+      const docText = document.getText();
+      const seenDeps = new Set<string>();
+      for (const c of mergedCandidates.slice(0, 12)) {
+        const edit = createImportEditIfMissing(document, docText, c.fqn);
+        const missingDep: KnownAndroidDependency | undefined =
+          mod && gradleInfo && gradleInfo.gradleContent
+            ? findMissingDependencyForImport(c.fqn, gradleInfo.gradleContent, gradleInfo.tomlContent)
+            : undefined;
 
-    const docText = document.getText();
-    const seenDeps = new Set<string>();
-    for (const c of mergedCandidates.slice(0, 12)) {
-      const edit = createImportEditIfMissing(document, docText, c.fqn);
-      const missingDep: KnownAndroidDependency | undefined =
-        mod && gradleInfo && gradleInfo.gradleContent
-          ? findMissingDependencyForImport(c.fqn, gradleInfo.gradleContent, gradleInfo.tomlContent)
-          : undefined;
+        if (missingDep && mod && gradleInfo) {
+          const depKey = `${missingDep.group}:${missingDep.artifact}:${c.fqn}`;
+          if (!seenDeps.has(depKey)) {
+            seenDeps.add(depKey);
+            const addAndImport = new vscode.CodeAction(
+              `Add dependency '${missingDep.coordinateLabel}' & Import ${c.fqn}`,
+              vscode.CodeActionKind.QuickFix
+            );
+            addAndImport.isPreferred = true;
+            if (edit) {
+              addAndImport.edit = new vscode.WorkspaceEdit();
+              addAndImport.edit.set(document.uri, [edit]);
+            }
+            addAndImport.command = {
+              command: 'androidStudio.addGradleDependency',
+              title: 'Add Gradle Dependency',
+              arguments: [mod.dir, missingDep],
+            };
+            actions.push(addAndImport);
+          }
+        }
 
-      if (missingDep && mod && gradleInfo) {
-        const depKey = `${missingDep.group}:${missingDep.artifact}:${c.fqn}`;
-        if (!seenDeps.has(depKey)) {
-          seenDeps.add(depKey);
-          const addAndImport = new vscode.CodeAction(
-            `Add dependency '${missingDep.coordinateLabel}' & Import ${c.fqn}`,
+        if (edit) {
+          const action = new vscode.CodeAction(
+            `Import ${c.fqn}`,
             vscode.CodeActionKind.QuickFix
           );
-          addAndImport.isPreferred = true;
-          if (edit) {
-            addAndImport.edit = new vscode.WorkspaceEdit();
-            addAndImport.edit.set(document.uri, [edit]);
-          }
-          addAndImport.command = {
-            command: 'androidStudio.addGradleDependency',
-            title: 'Add Gradle Dependency',
-            arguments: [mod.dir, missingDep],
-          };
-          actions.push(addAndImport);
+          action.edit = new vscode.WorkspaceEdit();
+          action.edit.set(document.uri, [edit]);
+          actions.push(action);
         }
       }
+    }
 
-      if (edit) {
-        const action = new vscode.CodeAction(
-          `Import ${c.fqn}`,
-          vscode.CodeActionKind.QuickFix
+    // 3. Remove unused imports Quick Fix (when cursor is on an import line)
+    if (/^\s*import\s+/.test(lineText)) {
+      const remSingle = new vscode.CodeAction('Remove unused import', vscode.CodeActionKind.QuickFix);
+      remSingle.edit = new vscode.WorkspaceEdit();
+      remSingle.edit.delete(document.uri, document.lineAt(range.start.line).rangeIncludingLineBreak);
+      actions.push(remSingle);
+
+      const optAll = new vscode.CodeAction('Optimize & Remove All Unused Imports', vscode.CodeActionKind.QuickFix);
+      optAll.command = { command: 'androidStudio.optimizeImports', title: 'Optimize Kotlin Imports' };
+      actions.push(optAll);
+    }
+
+    // 4. Flutter-style Compose Refactorings (Wrap with Column/Row/Box/Card, Convert Row<->Column<->Box, Center, Unwrap)
+    if (document.languageId === 'kotlin' || document.fileName.endsWith('.kt')) {
+      const docText = document.getText();
+      const cursorLine = range.start.line + 1;
+      const spans = scanComposeCalls(docText);
+      const targetSpan = spans
+        .filter((s) => s.line === cursorLine || (cursorLine >= s.line && docText.slice(s.callStart, s.callEnd).includes('\n') && cursorLine <= docText.slice(0, s.callEnd).split('\n').length))
+        .sort((a, b) => b.callStart - a.callStart)[0];
+
+      if (targetSpan) {
+        const snippet = docText.slice(targetSpan.callStart, targetSpan.callEnd);
+        const lineStartOffset = docText.lastIndexOf('\n', Math.max(0, targetSpan.callStart - 1)) + 1;
+        const indentMatch = docText.slice(lineStartOffset, targetSpan.callStart).match(/^[ \t]*/);
+        const indent = indentMatch ? indentMatch[0] : '    ';
+        const indentedSnippet = snippet
+          .split('\n')
+          .map((l, idx) => (idx === 0 ? `${indent}    ${l}` : `    ${l}`))
+          .join('\n');
+        const spanRange = new vscode.Range(
+          document.positionAt(targetSpan.callStart),
+          document.positionAt(targetSpan.callEnd)
         );
-        action.edit = new vscode.WorkspaceEdit();
-        action.edit.set(document.uri, [edit]);
-        actions.push(action);
+
+        for (const wrapper of [
+          { name: 'Column', fqn: 'androidx.compose.foundation.layout.Column' },
+          { name: 'Row', fqn: 'androidx.compose.foundation.layout.Row' },
+          { name: 'Box', fqn: 'androidx.compose.foundation.layout.Box' },
+          { name: 'Card', fqn: 'androidx.compose.material3.Card' },
+          { name: 'Surface', fqn: 'androidx.compose.material3.Surface' },
+        ]) {
+          const wrapAction = new vscode.CodeAction(
+            `Wrap with ${wrapper.name}`,
+            vscode.CodeActionKind.Refactor
+          );
+          const edit = new vscode.WorkspaceEdit();
+          edit.replace(document.uri, spanRange, `${wrapper.name} {\n${indentedSnippet}\n${indent}}`);
+          const impEdit = createImportEditIfMissing(document, docText, wrapper.fqn);
+          if (impEdit) edit.insert(document.uri, impEdit.range.start, impEdit.newText);
+          wrapAction.edit = edit;
+          actions.push(wrapAction);
+        }
+
+        if (targetSpan.callee === 'Row' || targetSpan.callee === 'Column' || targetSpan.callee === 'Box') {
+          const swapTargets = [
+            { name: 'Column', fqn: 'androidx.compose.foundation.layout.Column' },
+            { name: 'Row', fqn: 'androidx.compose.foundation.layout.Row' },
+            { name: 'Box', fqn: 'androidx.compose.foundation.layout.Box' },
+          ].filter((x) => x.name !== targetSpan.callee);
+
+          for (const st of swapTargets) {
+            const convertAction = new vscode.CodeAction(
+              `Convert ${targetSpan.callee} to ${st.name}`,
+              vscode.CodeActionKind.Refactor
+            );
+            const edit = new vscode.WorkspaceEdit();
+            const calleeRange = new vscode.Range(
+              document.positionAt(targetSpan.callStart),
+              document.positionAt(targetSpan.callStart + targetSpan.callee.length)
+            );
+            edit.replace(document.uri, calleeRange, st.name);
+            const impEdit = createImportEditIfMissing(document, docText, st.fqn);
+            if (impEdit) edit.insert(document.uri, impEdit.range.start, impEdit.newText);
+            convertAction.edit = edit;
+            actions.push(convertAction);
+          }
+
+          if (targetSpan.lambdaStart !== undefined && targetSpan.lambdaEnd !== undefined) {
+            const inner = docText
+              .slice(targetSpan.lambdaStart + 1, targetSpan.lambdaEnd - 1)
+              .replace(/^\r?\n/, '')
+              .replace(/\r?\n[ \t]*$/, '');
+            const dedented = inner
+              .split('\n')
+              .map((l) => (l.startsWith('    ') ? l.slice(4) : l))
+              .join('\n')
+              .trimStart();
+            const unwrapAction = new vscode.CodeAction(
+              `Remove ${targetSpan.callee} (unwrap children)`,
+              vscode.CodeActionKind.Refactor
+            );
+            unwrapAction.edit = new vscode.WorkspaceEdit();
+            unwrapAction.edit.replace(document.uri, spanRange, dedented);
+            actions.push(unwrapAction);
+          }
+        }
       }
     }
 
@@ -420,3 +554,229 @@ export function createImportEditIfMissing(
 function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+interface MemberCompletionDef {
+  name: string;
+  detail: string;
+  isMethod?: boolean;
+  snippet?: string;
+}
+
+const COMPOSE_RECEIVER_IMPORTS: Record<string, string> = {
+  ButtonDefaults: 'androidx.compose.material3.ButtonDefaults',
+  CardDefaults: 'androidx.compose.material3.CardDefaults',
+  OutlinedTextFieldDefaults: 'androidx.compose.material3.OutlinedTextFieldDefaults',
+  TextFieldDefaults: 'androidx.compose.material3.TextFieldDefaults',
+  TopAppBarDefaults: 'androidx.compose.material3.TopAppBarDefaults',
+  Color: 'androidx.compose.ui.graphics.Color',
+  Alignment: 'androidx.compose.ui.Alignment',
+  Arrangement: 'androidx.compose.foundation.layout.Arrangement',
+  FontWeight: 'androidx.compose.ui.text.font.FontWeight',
+  FontStyle: 'androidx.compose.ui.text.font.FontStyle',
+  TextAlign: 'androidx.compose.ui.text.style.TextAlign',
+  ContentScale: 'androidx.compose.ui.layout.ContentScale',
+  MaterialTheme: 'androidx.compose.material3.MaterialTheme',
+  Modifier: 'androidx.compose.ui.Modifier',
+  Icons: 'androidx.compose.material.icons.Icons',
+  'Icons.Default': 'androidx.compose.material.icons.Icons',
+  'Icons.Filled': 'androidx.compose.material.icons.Icons',
+  'Icons.Outlined': 'androidx.compose.material.icons.Icons',
+  'Icons.Rounded': 'androidx.compose.material.icons.Icons',
+  KeyboardType: 'androidx.compose.ui.text.input.KeyboardType',
+  ImeAction: 'androidx.compose.ui.text.input.ImeAction',
+};
+
+const COMPOSE_MEMBER_COMPLETIONS: Record<string, MemberCompletionDef[]> = {
+  ButtonDefaults: [
+    { name: 'buttonColors', detail: 'ButtonColors (containerColor, contentColor)', isMethod: true, snippet: 'buttonColors(containerColor = ${1:Color.Blue}, contentColor = ${2:Color.White})' },
+    { name: 'outlinedButtonColors', detail: 'ButtonColors for OutlinedButton', isMethod: true, snippet: 'outlinedButtonColors(contentColor = ${1:MaterialTheme.colorScheme.primary})' },
+    { name: 'textButtonColors', detail: 'ButtonColors for TextButton', isMethod: true, snippet: 'textButtonColors(contentColor = ${1:MaterialTheme.colorScheme.primary})' },
+    { name: 'elevatedButtonColors', detail: 'ButtonColors for ElevatedButton', isMethod: true, snippet: 'elevatedButtonColors()' },
+    { name: 'filledTonalButtonColors', detail: 'ButtonColors for FilledTonalButton', isMethod: true, snippet: 'filledTonalButtonColors()' },
+    { name: 'buttonElevation', detail: 'ButtonElevation', isMethod: true, snippet: 'buttonElevation(defaultElevation = ${1:4.dp})' },
+    { name: 'outlinedButtonBorder', detail: 'BorderStroke for OutlinedButton', isMethod: true, snippet: 'outlinedButtonBorder()' },
+    { name: 'shape', detail: 'Shape (ButtonDefaults.shape)' },
+    { name: 'ContentPadding', detail: 'PaddingValues (ButtonDefaults.ContentPadding)' },
+    { name: 'MinWidth', detail: 'Dp (ButtonDefaults.MinWidth)' },
+    { name: 'MinHeight', detail: 'Dp (ButtonDefaults.MinHeight)' },
+    { name: 'IconSize', detail: 'Dp (ButtonDefaults.IconSize)' },
+    { name: 'IconSpacing', detail: 'Dp (ButtonDefaults.IconSpacing)' },
+  ],
+  CardDefaults: [
+    { name: 'cardColors', detail: 'CardColors (containerColor, contentColor)', isMethod: true, snippet: 'cardColors(containerColor = ${1:MaterialTheme.colorScheme.surfaceVariant})' },
+    { name: 'elevatedCardColors', detail: 'CardColors for ElevatedCard', isMethod: true, snippet: 'elevatedCardColors()' },
+    { name: 'outlinedCardColors', detail: 'CardColors for OutlinedCard', isMethod: true, snippet: 'outlinedCardColors()' },
+    { name: 'cardElevation', detail: 'CardElevation', isMethod: true, snippet: 'cardElevation(defaultElevation = ${1:4.dp})' },
+    { name: 'outlinedCardBorder', detail: 'BorderStroke', isMethod: true, snippet: 'outlinedCardBorder()' },
+    { name: 'shape', detail: 'Shape (CardDefaults.shape)' },
+  ],
+  OutlinedTextFieldDefaults: [
+    { name: 'colors', detail: 'TextFieldColors', isMethod: true, snippet: 'colors(focusedBorderColor = ${1:MaterialTheme.colorScheme.primary})' },
+    { name: 'shape', detail: 'Shape' },
+  ],
+  TextFieldDefaults: [
+    { name: 'colors', detail: 'TextFieldColors', isMethod: true, snippet: 'colors()' },
+    { name: 'shape', detail: 'Shape' },
+  ],
+  TopAppBarDefaults: [
+    { name: 'topAppBarColors', detail: 'TopAppBarColors', isMethod: true, snippet: 'topAppBarColors(containerColor = ${1:MaterialTheme.colorScheme.primaryContainer})' },
+    { name: 'centerAlignedTopAppBarColors', detail: 'TopAppBarColors', isMethod: true, snippet: 'centerAlignedTopAppBarColors()' },
+    { name: 'pinnedScrollBehavior', detail: 'TopAppBarScrollBehavior', isMethod: true, snippet: 'pinnedScrollBehavior()' },
+    { name: 'enterAlwaysScrollBehavior', detail: 'TopAppBarScrollBehavior', isMethod: true, snippet: 'enterAlwaysScrollBehavior()' },
+  ],
+  Color: [
+    { name: 'White', detail: 'Color(0xFFFFFFFF)' },
+    { name: 'Black', detail: 'Color(0xFF000000)' },
+    { name: 'Red', detail: 'Color(0xFFFF0000)' },
+    { name: 'Green', detail: 'Color(0xFF00FF00)' },
+    { name: 'Blue', detail: 'Color(0xFF0000FF)' },
+    { name: 'Yellow', detail: 'Color(0xFFFFFF00)' },
+    { name: 'Cyan', detail: 'Color(0xFF00FFFF)' },
+    { name: 'Magenta', detail: 'Color(0xFFFF00FF)' },
+    { name: 'Gray', detail: 'Color(0xFF888888)' },
+    { name: 'LightGray', detail: 'Color(0xFFCCCCCC)' },
+    { name: 'DarkGray', detail: 'Color(0xFF444444)' },
+    { name: 'Transparent', detail: 'Color(0x00000000)' },
+    { name: 'Unspecified', detail: 'Color.Unspecified' },
+  ],
+  Alignment: [
+    { name: 'Center', detail: 'Alignment (Box / 2D)' },
+    { name: 'TopStart', detail: 'Alignment (Box / 2D)' },
+    { name: 'TopCenter', detail: 'Alignment (Box / 2D)' },
+    { name: 'TopEnd', detail: 'Alignment (Box / 2D)' },
+    { name: 'CenterStart', detail: 'Alignment (Box / 2D)' },
+    { name: 'CenterEnd', detail: 'Alignment (Box / 2D)' },
+    { name: 'BottomStart', detail: 'Alignment (Box / 2D)' },
+    { name: 'BottomCenter', detail: 'Alignment (Box / 2D)' },
+    { name: 'BottomEnd', detail: 'Alignment (Box / 2D)' },
+    { name: 'CenterHorizontally', detail: 'Alignment.Horizontal (Column)' },
+    { name: 'Start', detail: 'Alignment.Horizontal (Column)' },
+    { name: 'End', detail: 'Alignment.Horizontal (Column)' },
+    { name: 'CenterVertically', detail: 'Alignment.Vertical (Row)' },
+    { name: 'Top', detail: 'Alignment.Vertical (Row)' },
+    { name: 'Bottom', detail: 'Alignment.Vertical (Row)' },
+  ],
+  Arrangement: [
+    { name: 'Center', detail: 'Arrangement.HorizontalOrVertical' },
+    { name: 'Start', detail: 'Arrangement.Horizontal' },
+    { name: 'End', detail: 'Arrangement.Horizontal' },
+    { name: 'Top', detail: 'Arrangement.Vertical' },
+    { name: 'Bottom', detail: 'Arrangement.Vertical' },
+    { name: 'SpaceBetween', detail: 'Arrangement.HorizontalOrVertical' },
+    { name: 'SpaceAround', detail: 'Arrangement.HorizontalOrVertical' },
+    { name: 'SpaceEvenly', detail: 'Arrangement.HorizontalOrVertical' },
+    { name: 'spacedBy', detail: 'Arrangement.spacedBy(space: Dp)', isMethod: true, snippet: 'spacedBy(${1:8.dp})' },
+  ],
+  FontWeight: [
+    { name: 'Thin', detail: 'FontWeight(100)' },
+    { name: 'ExtraLight', detail: 'FontWeight(200)' },
+    { name: 'Light', detail: 'FontWeight(300)' },
+    { name: 'Normal', detail: 'FontWeight(400)' },
+    { name: 'Medium', detail: 'FontWeight(500)' },
+    { name: 'SemiBold', detail: 'FontWeight(600)' },
+    { name: 'Bold', detail: 'FontWeight(700)' },
+    { name: 'ExtraBold', detail: 'FontWeight(800)' },
+    { name: 'Black', detail: 'FontWeight(900)' },
+  ],
+  FontStyle: [
+    { name: 'Normal', detail: 'FontStyle.Normal' },
+    { name: 'Italic', detail: 'FontStyle.Italic' },
+  ],
+  TextAlign: [
+    { name: 'Start', detail: 'TextAlign.Start' },
+    { name: 'Center', detail: 'TextAlign.Center' },
+    { name: 'End', detail: 'TextAlign.End' },
+    { name: 'Justify', detail: 'TextAlign.Justify' },
+    { name: 'Left', detail: 'TextAlign.Left' },
+    { name: 'Right', detail: 'TextAlign.Right' },
+  ],
+  ContentScale: [
+    { name: 'Crop', detail: 'ContentScale.Crop' },
+    { name: 'Fit', detail: 'ContentScale.Fit' },
+    { name: 'FillBounds', detail: 'ContentScale.FillBounds' },
+    { name: 'FillWidth', detail: 'ContentScale.FillWidth' },
+    { name: 'FillHeight', detail: 'ContentScale.FillHeight' },
+    { name: 'Inside', detail: 'ContentScale.Inside' },
+    { name: 'None', detail: 'ContentScale.None' },
+  ],
+  MaterialTheme: [
+    { name: 'colorScheme', detail: 'ColorScheme (Material 3)' },
+    { name: 'typography', detail: 'Typography (Material 3)' },
+    { name: 'shapes', detail: 'Shapes (Material 3)' },
+  ],
+  'MaterialTheme.colorScheme': [
+    { name: 'primary', detail: 'Color' },
+    { name: 'onPrimary', detail: 'Color' },
+    { name: 'primaryContainer', detail: 'Color' },
+    { name: 'onPrimaryContainer', detail: 'Color' },
+    { name: 'secondary', detail: 'Color' },
+    { name: 'onSecondary', detail: 'Color' },
+    { name: 'background', detail: 'Color' },
+    { name: 'onBackground', detail: 'Color' },
+    { name: 'surface', detail: 'Color' },
+    { name: 'onSurface', detail: 'Color' },
+    { name: 'surfaceVariant', detail: 'Color' },
+    { name: 'error', detail: 'Color' },
+    { name: 'outline', detail: 'Color' },
+  ],
+  'MaterialTheme.typography': [
+    { name: 'displayLarge', detail: 'TextStyle' },
+    { name: 'headlineLarge', detail: 'TextStyle' },
+    { name: 'headlineMedium', detail: 'TextStyle' },
+    { name: 'headlineSmall', detail: 'TextStyle' },
+    { name: 'titleLarge', detail: 'TextStyle' },
+    { name: 'titleMedium', detail: 'TextStyle' },
+    { name: 'titleSmall', detail: 'TextStyle' },
+    { name: 'bodyLarge', detail: 'TextStyle' },
+    { name: 'bodyMedium', detail: 'TextStyle' },
+    { name: 'bodySmall', detail: 'TextStyle' },
+    { name: 'labelLarge', detail: 'TextStyle' },
+    { name: 'labelMedium', detail: 'TextStyle' },
+    { name: 'labelSmall', detail: 'TextStyle' },
+  ],
+  Modifier: [
+    { name: 'fillMaxSize', detail: 'Modifier.fillMaxSize(fraction)', isMethod: true, snippet: 'fillMaxSize()' },
+    { name: 'fillMaxWidth', detail: 'Modifier.fillMaxWidth(fraction)', isMethod: true, snippet: 'fillMaxWidth()' },
+    { name: 'fillMaxHeight', detail: 'Modifier.fillMaxHeight(fraction)', isMethod: true, snippet: 'fillMaxHeight()' },
+    { name: 'padding', detail: 'Modifier.padding(all: Dp)', isMethod: true, snippet: 'padding(${1:16.dp})' },
+    { name: 'size', detail: 'Modifier.size(size: Dp)', isMethod: true, snippet: 'size(${1:48.dp})' },
+    { name: 'width', detail: 'Modifier.width(width: Dp)', isMethod: true, snippet: 'width(${1:120.dp})' },
+    { name: 'height', detail: 'Modifier.height(height: Dp)', isMethod: true, snippet: 'height(${1:48.dp})' },
+    { name: 'background', detail: 'Modifier.background(color)', isMethod: true, snippet: 'background(${1:Color.Gray})' },
+    { name: 'clip', detail: 'Modifier.clip(shape)', isMethod: true, snippet: 'clip(${1:RoundedCornerShape(12.dp)})' },
+    { name: 'clickable', detail: 'Modifier.clickable { }', isMethod: true, snippet: 'clickable { $0 }' },
+    { name: 'align', detail: 'Modifier.align(alignment)', isMethod: true, snippet: 'align(${1:Alignment.Center})' },
+    { name: 'weight', detail: 'Modifier.weight(weight: Float)', isMethod: true, snippet: 'weight(${1:1f})' },
+    { name: 'safeDrawingPadding', detail: 'Modifier.safeDrawingPadding()', isMethod: true, snippet: 'safeDrawingPadding()' },
+    { name: 'statusBarsPadding', detail: 'Modifier.statusBarsPadding()', isMethod: true, snippet: 'statusBarsPadding()' },
+  ],
+  Icons: [
+    { name: 'Default', detail: 'Icons.Filled' },
+    { name: 'Filled', detail: 'Icons.Filled' },
+    { name: 'Outlined', detail: 'Icons.Outlined' },
+    { name: 'Rounded', detail: 'Icons.Rounded' },
+  ],
+  'Icons.Default': [
+    'Add', 'ArrowBack', 'Check', 'Close', 'Delete', 'Edit', 'Email', 'Favorite',
+    'Home', 'Info', 'Lock', 'Menu', 'MoreVert', 'Notifications', 'Person',
+    'Phone', 'Refresh', 'Search', 'Settings', 'Share', 'ShoppingCart', 'Star',
+    'Visibility', 'VisibilityOff', 'Warning',
+  ].map((n) => ({ name: n, detail: `ImageVector (Icons.Default.${n})` })),
+  KeyboardType: [
+    { name: 'Text', detail: 'KeyboardType.Text' },
+    { name: 'Number', detail: 'KeyboardType.Number' },
+    { name: 'Email', detail: 'KeyboardType.Email' },
+    { name: 'Password', detail: 'KeyboardType.Password' },
+    { name: 'Phone', detail: 'KeyboardType.Phone' },
+    { name: 'Uri', detail: 'KeyboardType.Uri' },
+    { name: 'Decimal', detail: 'KeyboardType.Decimal' },
+  ],
+  ImeAction: [
+    { name: 'Done', detail: 'ImeAction.Done' },
+    { name: 'Next', detail: 'ImeAction.Next' },
+    { name: 'Search', detail: 'ImeAction.Search' },
+    { name: 'Send', detail: 'ImeAction.Send' },
+    { name: 'Go', detail: 'ImeAction.Go' },
+    { name: 'Previous', detail: 'ImeAction.Previous' },
+  ],
+};
