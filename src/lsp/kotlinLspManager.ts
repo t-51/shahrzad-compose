@@ -778,6 +778,16 @@ export class KotlinLspManager {
       initializationOptions: server.kind === 'kls' ? klsSettings : undefined,
       middleware: {
         provideCompletionItem: async (document, position, context, token, next) => {
+          const linePrefix = document.lineAt(position).text.slice(0, position.character);
+          const memberMatch = linePrefix.match(/([A-Za-z_][A-Za-z0-9_.]*)\.[A-Za-z0-9_]*$/);
+          if (
+            memberMatch &&
+            /^(?:ButtonDefaults|CardDefaults|OutlinedTextFieldDefaults|TextFieldDefaults|TopAppBarDefaults|Color|Alignment|Arrangement|FontWeight|FontStyle|TextAlign|ContentScale|MaterialTheme|MaterialTheme\.colorScheme|MaterialTheme\.typography|Icons|Icons\.Default|Icons\.Filled|Icons\.Outlined|Icons\.Rounded|KeyboardType|ImeAction|R|R\.[a-z]+)$/.test(
+              memberMatch[1]
+            )
+          ) {
+            return [];
+          }
           const res = await next(document, position, context, token);
           if (!res) return res;
           const isCompose = /@Composable|androidx\.compose\./.test(document.getText());

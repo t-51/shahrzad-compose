@@ -67,6 +67,30 @@ export class AndroidColorProvider implements vscode.DocumentColorProvider {
         const end = document.positionAt(m.index + m[0].length);
         results.push(new vscode.ColorInformation(new vscode.Range(start, end), color));
       }
+
+      const namedColors: Record<string, string> = {
+        White: '0xFFFFFFFF',
+        Black: '0xFF000000',
+        Red: '0xFFFF0000',
+        Green: '0xFF00FF00',
+        Blue: '0xFF0000FF',
+        Yellow: '0xFFFFFF00',
+        Cyan: '0xFF00FFFF',
+        Magenta: '0xFFFF00FF',
+        Gray: '0xFF888888',
+        LightGray: '0xFFCCCCCC',
+        DarkGray: '0xFF444444',
+        Transparent: '0x00000000',
+      };
+      const namedColorRe = /\bColor\.(White|Black|Red|Green|Blue|Yellow|Cyan|Magenta|Gray|LightGray|DarkGray|Transparent)\b/g;
+      while ((m = namedColorRe.exec(text)) !== null) {
+        const hex = namedColors[m[1]];
+        const color = hex ? parseArgbHex(hex) : undefined;
+        if (!color) continue;
+        const start = document.positionAt(m.index);
+        const end = document.positionAt(m.index + m[0].length);
+        results.push(new vscode.ColorInformation(new vscode.Range(start, end), color));
+      }
     } else if (document.languageId === 'xml') {
       const xmlColorRe = /#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b/g;
       let m: RegExpExecArray | null;

@@ -469,6 +469,24 @@ function parseModifierAttrs(
     else if (modAlign[1].includes('Start')) attrs.alignSelf = 'flex-start';
   }
 
+  // Default styling per Material 3 button variant (applied before explicit overrides)
+  if (callee === 'OutlinedButton') {
+    attrs.background = 'transparent';
+    attrs.textColor = '#6750A4';
+    attrs.borderWidth = '1px';
+    attrs.borderColor = '#79747E';
+  } else if (callee === 'TextButton') {
+    attrs.background = 'transparent';
+    attrs.textColor = '#6750A4';
+  } else if (callee === 'ElevatedButton') {
+    attrs.background = '#F7F2FA';
+    attrs.textColor = '#6750A4';
+    attrs.elevation = '4px';
+  } else if (callee === 'FilledTonalButton') {
+    attrs.background = '#E8DEF8';
+    attrs.textColor = '#1D192B';
+  }
+
   const bgDotMatch = argsStr.match(/\.background\(\s*(Color\([^)]*\)|[^,)]+)/);
   if (bgDotMatch) {
     const c = resolveComposeColorExpr(bgDotMatch[1], colorVars);
@@ -485,6 +503,11 @@ function parseModifierAttrs(
   if (contentColorMatch) {
     const c = resolveComposeColorExpr(contentColorMatch[1], colorVars);
     if (c) attrs.textColor = c;
+  }
+
+  if (/\benabled\s*=\s*false\b/.test(argsStr)) {
+    attrs.background = '#E3E3E6';
+    attrs.textColor = '#9E9E9E';
   }
 
   const fontSizeMatch = argsStr.match(/\bfontSize\s*=\s*(\d+(?:\.\d+)?)\.sp/);
@@ -539,6 +562,19 @@ function parseModifierAttrs(
 
   if (/CircleShape/.test(argsStr)) {
     attrs.borderRadius = '9999px';
+  } else if (/CutCornerShape\s*\(/.test(argsStr)) {
+    const cutCall = argsStr.match(/CutCornerShape\s*\(([^)]*)\)/)?.[1] ?? '';
+    const uniform = cutCall.match(/^\s*(\d+)\.dp\s*$/);
+    if (uniform) {
+      const c = `${uniform[1]}px`;
+      attrs.cutCorner = `${c},${c},${c},${c}`;
+    } else {
+      const ts = cutCall.match(/topStart\s*=\s*(\d+)\.dp/)?.[1] ?? '0';
+      const te = cutCall.match(/topEnd\s*=\s*(\d+)\.dp/)?.[1] ?? '0';
+      const be = cutCall.match(/bottomEnd\s*=\s*(\d+)\.dp/)?.[1] ?? '0';
+      const bs = cutCall.match(/bottomStart\s*=\s*(\d+)\.dp/)?.[1] ?? '0';
+      attrs.cutCorner = `${ts}px,${te}px,${be}px,${bs}px`;
+    }
   } else {
     const rcsDp = argsStr.match(/RoundedCornerShape\(\s*(\d+)\.dp\s*\)/);
     if (rcsDp) {
@@ -546,9 +582,10 @@ function parseModifierAttrs(
     } else {
       const rcsPct = argsStr.match(/RoundedCornerShape\(\s*(\d+)\s*\)/);
       if (rcsPct) {
-        attrs.borderRadius = `${rcsPct[1]}%`;
+        const pctVal = Number(rcsPct[1]);
+        attrs.borderRadius = pctVal >= 50 ? '9999px' : `${pctVal}px`;
       } else {
-        const rcsAnyDp = argsStr.match(/(?:RoundedCornerShape|CutCornerShape)\([^)]*?(\d+)\.dp/);
+        const rcsAnyDp = argsStr.match(/RoundedCornerShape\([^)]*?(\d+)\.dp/);
         if (rcsAnyDp) {
           attrs.borderRadius = `${rcsAnyDp[1]}px`;
         } else if (/RectangleShape/.test(argsStr)) {
@@ -589,6 +626,7 @@ const KNOWN_COMPOSE_PRIMITIVES = new Set([
   'Text',
   'Button',
   'OutlinedButton',
+  'ElevatedButton',
   'TextButton',
   'FilledTonalButton',
   'TextField',
@@ -631,6 +669,7 @@ function mapComposeKindToPreviewKind(name: string): string {
       return 'TextView';
     case 'Button':
     case 'OutlinedButton':
+    case 'ElevatedButton':
     case 'TextButton':
     case 'FilledTonalButton':
       return 'Button';

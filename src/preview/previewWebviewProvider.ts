@@ -1965,6 +1965,19 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     if (node.attrs.borderRadius) {
       styles.push(`border-radius: ${node.attrs.borderRadius}`);
       styles.push('overflow: hidden');
+      if (node.attrs.borderRadius === '9999px' && node.attrs.layout_width && node.attrs.layout_width === node.attrs.layout_height) {
+        styles.push('padding: 0');
+      }
+    }
+    if (node.attrs.cutCorner) {
+      const [ts, te, be, bs] = node.attrs.cutCorner.split(',');
+      styles.push('border-radius: 0');
+      styles.push(
+        `clip-path: polygon(${ts} 0, calc(100% - ${te}) 0, 100% ${te}, 100% calc(100% - ${be}), calc(100% - ${be}) 100%, ${bs} 100%, 0 calc(100% - ${bs}), 0 ${ts})`
+      );
+    }
+    if (node.attrs.elevation) {
+      styles.push('box-shadow: 0 3px 8px rgba(0,0,0,0.22)');
     }
     if (node.attrs.borderWidth) {
       styles.push(`border: ${node.attrs.borderWidth} solid ${node.attrs.borderColor || 'currentColor'}`);
