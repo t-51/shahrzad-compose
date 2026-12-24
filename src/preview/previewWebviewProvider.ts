@@ -76,6 +76,9 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   private showPalette = true;
   private showInspector = true;
   private designMode = true;
+  private interactiveMode = false;
+  private layoutBounds = false;
+  private fontScale = 1;
   private selectedNodeLine: number | undefined;
   private deviceSnapshotDataUrl: string | undefined;
   private streaming = false;
@@ -310,6 +313,20 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
         break;
       case 'toggleDesignMode':
         this.designMode = !this.designMode;
+        if (this.designMode) this.interactiveMode = false;
+        await this.refreshCurrent();
+        break;
+      case 'toggleInteractiveMode':
+        this.interactiveMode = !this.interactiveMode;
+        if (this.interactiveMode) this.designMode = false;
+        await this.refreshCurrent();
+        break;
+      case 'toggleLayoutBounds':
+        this.layoutBounds = !this.layoutBounds;
+        await this.refreshCurrent();
+        break;
+      case 'setFontScale':
+        this.fontScale = Number(msg.scale) || 1;
         await this.refreshCurrent();
         break;
       case 'togglePalette':
@@ -1147,6 +1164,12 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
   }
   .node-ConstraintLayout, .node-RelativeLayout { display: flex; flex-direction: column; gap: 6px; position: relative; }
   ${this.designMode ? `.node-LinearLayout, .node-RowLayout, .node-FrameLayout, .node-CardView { min-height: 36px; padding: 8px; outline: 1px dotted rgba(61, 220, 132, 0.35); }` : ''}
+  ${this.layoutBounds ? `.android-node { outline: 1px solid rgba(255, 64, 129, 0.75) !important; outline-offset: -1px; } .node-LinearLayout, .node-RowLayout, .node-FrameLayout { outline: 1px dashed rgba(0, 229, 255, 0.85) !important; }` : ''}
+  ${this.interactiveMode ? `.node-Button, .node-FloatingActionButton, .node-Switch, .node-CheckBox { cursor: pointer; transition: transform 0.08s ease, filter 0.1s ease; } .node-Button:active, .node-FloatingActionButton:active { transform: scale(0.96); filter: brightness(0.92); }` : ''}
+  .preview-live-input { width: 100%; border: none; background: transparent; color: inherit; font: inherit; outline: none; }
+  .preview-toast { position: absolute; bottom: 14px; left: 16px; right: 16px; background: rgba(30, 31, 34, 0.92); color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 12px; text-align: center; pointer-events: none; opacity: 0; transition: opacity 0.18s ease; z-index: 50; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+  .preview-toast.show { opacity: 1; }
+  .screen-body { font-size: ${Math.round(14 * this.fontScale)}px; }
   .node-ScrollView, .node-NestedScrollView { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
   .node-CardView {
     background: ${surfaceVariant};
@@ -1427,7 +1450,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
       </span>
     </span>
     <span class="tb-group">
-      ${opts.mode === 'xml' || opts.mode === 'compose' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual UI Designer">🎨 Design</button>` : ''}
+      ${opts.mode === 'xml' || opts.mode === 'compose' ? `<button id="designBtn" class="${this.designMode ? 'primary' : ''}" title="Toggle Visual UI Designer">🎨 Design</button><button id="interactiveBtn" class="${this.interactiveMode ? 'primary' : ''}" title="Interactive Test Mode (Click buttons, type in fields, toggle switches)">▶ Test</button><button id="boundsBtn" class="${this.layoutBounds ? 'primary' : ''}" title="Show Layout Bounds">⊞</button><select id="fontScaleSelect" title="Font Scale">${[0.85, 1, 1.15, 1.3].map((s) => `<option value="${s}" ${this.fontScale === s ? 'selected' : ''}>Aa ${s}x</option>`).join('')}</select>` : ''}
       ${isXmlDesigner || isComposeDesigner ? `<button id="togglePaletteBtn" class="${this.showPalette ? 'primary' : ''}" title="Show / Hide Widgets">◧</button><button id="toggleInspectorBtn" class="${this.showInspector ? 'primary' : ''}" title="Show / Hide Inspector">◨</button>` : ''}
       <button id="refreshBtn" title="Refresh Preview">↻</button>
     </span>
@@ -1491,7 +1514,7 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
             ? ''
             : `<div class="status-bar"><span>9:41</span><span>${escapeHtml(dims.label)}</span></div>`
         }
-        <div class="screen-body" id="screenBody">${contentHtml}</div>
+        <div class="screen-body" id="screenBody">${contentHtml}<div id="previewToast" class="preview-toast"></div></div>
         ${
           this.streaming
             ? `<div class="nav-bar-controls">
@@ -1539,6 +1562,15 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     document.getElementById('designBtn')?.addEventListener('click', () => {
       vscode.postMessage({ type: 'toggleDesignMode' });
     });
+    document.getElementById('interactiveBtn')?.addEventListener('click', () => {
+      vscode.postMessage({ type: 'toggleInteractiveMode' });
+    });
+    document.getElementById('boundsBtn')?.addEventListener('click', () => {
+      vscode.postMessage({ type: 'toggleLayoutBounds' });
+    });
+    document.getElementById('fontScaleSelect')?.addEventListener('change', (e) => {
+      vscode.postMessage({ type: 'setFontScale', scale: Number(e.target.value) });
+    });
     document.getElementById('togglePaletteBtn')?.addEventListener('click', () => {
       vscode.postMessage({ type: 'togglePalette' });
     });
@@ -1577,12 +1609,46 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     });
 
     const isDesignMode = ${showDesigner ? 'true' : 'false'};
+    const isInteractiveMode = ${this.interactiveMode ? 'true' : 'false'};
     const isComposeMode = ${isComposeDesigner ? 'true' : 'false'};
     const selectedLine = ${this.selectedNodeLine ?? 'null'};
+
+    let toastTimer = null;
+    const showPreviewToast = (msg) => {
+      const t = document.getElementById('previewToast');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+    };
 
     document.querySelectorAll('[data-line]').forEach((el) => {
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (isInteractiveMode) {
+          const line = Number(el.getAttribute('data-line'));
+          if (el.classList.contains('node-Switch') || el.classList.contains('node-CheckBox')) {
+            const cur = el.getAttribute('data-checked') === 'true';
+            const next = !cur;
+            el.setAttribute('data-checked', String(next));
+            const label = el.getAttribute('data-label') || 'Toggle';
+            const icon = el.classList.contains('node-Switch') ? (next ? '[●]' : '[○]') : (next ? '[✓]' : '[☐]');
+            el.textContent = icon + ' ' + label;
+            showPreviewToast(label + ': ' + (next ? 'ON' : 'OFF'));
+            return;
+          }
+          if (el.classList.contains('node-Button') || el.classList.contains('node-FloatingActionButton')) {
+            const label = (el.textContent || 'Button').trim();
+            showPreviewToast('Clicked "' + label + '" (line ' + line + ')');
+            return;
+          }
+          if (el.classList.contains('node-EditText')) {
+            return;
+          }
+          showPreviewToast('Tapped element at line ' + line);
+          return;
+        }
         document.querySelectorAll('.selected-node').forEach((n) => n.classList.remove('selected-node'));
         el.classList.add('selected-node');
         const line = Number(el.getAttribute('data-line'));
@@ -2007,7 +2073,13 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
 
     let inner = '';
     if (node.kind === 'EditText') {
-      inner = escapeHtml(node.text || node.hint || 'Input');
+      if (this.interactiveMode) {
+        const ph = escapeHtml(node.hint || node.text || 'Input');
+        const val = node.text && node.text !== node.hint ? escapeHtml(node.text) : '';
+        inner = `<input class="preview-live-input" type="text" placeholder="${ph}" value="${val}" />`;
+      } else {
+        inner = escapeHtml(node.text || node.hint || 'Input');
+      }
     } else if (node.kind === 'ImageView') {
       inner = node.attrs.iconLabel
         ? `★ ${escapeHtml(node.attrs.iconLabel)}`
@@ -2024,7 +2096,11 @@ export class AndroidPreviewWebviewProvider implements vscode.Disposable {
     }
 
     const selectedCls = this.selectedNodeLine === node.line ? ' selected-node' : '';
-    return `<div class="android-node node-${escapeHtml(node.kind)}${extraClass}${selectedCls}" data-line="${node.line}" title="${escapeHtml(node.kind)} (line ${node.line})">${inner}${childrenHtml}</div>`;
+    const extraData =
+      node.kind === 'Switch' || node.kind === 'CheckBox'
+        ? ` data-checked="true" data-label="${escapeHtml(node.text || node.kind)}"`
+        : '';
+    return `<div class="android-node node-${escapeHtml(node.kind)}${extraClass}${selectedCls}" data-line="${node.line}"${extraData} title="${escapeHtml(node.kind)} (line ${node.line})">${inner}${childrenHtml}</div>`;
   }
 
   private resolveDrawableHtml(srcRef: string, altText: string): string {
