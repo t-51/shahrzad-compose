@@ -20,6 +20,7 @@ import {
 import { AndroidStudioState } from '../core/state';
 import { pathStartsWith } from '../core/windowsShell';
 import { scanComposeCalls } from '../preview/composeMutator';
+import { COMPOSE_API_DOCS } from './composeDocsCatalog';
 
 const RESOURCE_TYPES: Array<{ type: AndroidResourceType; detail: string }> = [
   { type: 'string', detail: 'res/values/strings.xml' },
@@ -274,21 +275,32 @@ export class AndroidKotlinIntelliSenseProvider
     position: vscode.Position
   ): vscode.Location | undefined {
     const mod = this.getModuleForDocument(document);
-    if (!mod) return undefined;
 
     const range = document.getWordRangeAtPosition(position, /\bR\.[a-z]+\.[A-Za-z0-9_]+/);
-    if (!range) return undefined;
-    const expr = document.getText(range);
-    const m = expr.match(/^R\.([a-z]+)\.([A-Za-z0-9_]+)$/);
-    if (!m) return undefined;
+    if (range && mod) {
+      const expr = document.getText(range);
+      const m = expr.match(/^R\.([a-z]+)\.([A-Za-z0-9_]+)$/);
+      if (m) {
+        const target = this.getResourcesForModule(mod.dir).find(
+          (r) => r.type === m[1] && r.name === m[2]
+        );
+        if (target) {
+          const pos = new vscode.Position(Math.max(0, target.line - 1), 0);
+          return new vscode.Location(vscode.Uri.file(target.filePath), pos);
+        }
+      }
+    }
 
-    const target = this.getResourcesForModule(mod.dir).find(
-      (r) => r.type === m[1] && r.name === m[2]
-    );
-    if (!target) return undefined;
-
-    const pos = new vscode.Position(Math.max(0, target.line - 1), 0);
-    return new vscode.Location(vscode.Uri.file(target.filePath), pos);
+    const wordRange = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*/);
+    if (wordRange) {
+      const word = document.getText(wordRange);
+      const docEntry = COMPOSE_API_DOCS[word];
+      if (docEntry) {
+        const stubUri = vscode.Uri.parse(`android-studio-stub://compose/${docEntry.symbol}.kt`);
+        return new vscode.Location(stubUri, new vscode.Position(0, 0));
+      }
+    }
+    return undefined;
   }
 
   provideHover(
@@ -296,24 +308,49 @@ export class AndroidKotlinIntelliSenseProvider
     position: vscode.Position
   ): vscode.Hover | undefined {
     const mod = this.getModuleForDocument(document);
-    if (!mod) return undefined;
 
     const range = document.getWordRangeAtPosition(position, /\bR\.[a-z]+\.[A-Za-z0-9_]+/);
-    if (!range) return undefined;
-    const expr = document.getText(range);
-    const m = expr.match(/^R\.([a-z]+)\.([A-Za-z0-9_]+)$/);
-    if (!m) return undefined;
+    if (range && mod) {
+      const expr = document.getText(range);
+      const m = expr.match(/^R\.([a-z]+)\.([A-Za-z0-9_]+)$/);
+      if (m) {
+        const target = this.getResourcesForModule(mod.dir).find(
+          (r) => r.type === m[1] && r.name === m[2]
+        );
+        if (target) {
+          const md = new vscode.MarkdownString();
+          md.appendCodeblock(`R.${target.type}.${target.name}`, 'kotlin');
+          if (target.preview) md.appendMarkdown(`\n**Value:** \`${target.preview}\`\n`);
+          md.appendMarkdown(`\nSource: \`${path.relative(mod.dir, target.filePath)}:${target.line}\``);
+          return new vscode.Hover(md, range);
+        }
+      }
+    }
 
-    const target = this.getResourcesForModule(mod.dir).find(
-      (r) => r.type === m[1] && r.name === m[2]
-    );
-    if (!target) return undefined;
+    const wordRange = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*/);
+    if (wordRange) {
+      const word = document.getText(wordRange);
+      const api = COMPOSE_API_DOCS[word];
+      if (api) {
+        const md = new vscode.MarkdownString();
+        md.isTrusted = true;
+        if (api.experimental) {
+          md.appendMarkdown(`⚠️ **Experimental / Beta API** (\`@${api.experimental}\`) — requires \`@OptIn(${api.experimental}::class)\`\n\n`);
+        }
+        md.appendCodeblock(api.signature, 'kotlin');
+        md.appendMarkdown(`\n${api.summary}\n`);
+        if (api.params && api.params.length > 0) {
+          md.appendMarkdown(`\n**Parameters:**\n`);
+          for (const p of api.params) {
+            md.appendMarkdown(`- \`${p.name}\`: ${p.desc}\n`);
+          }
+        }
+        md.appendMarkdown(`\n\`${api.fqn}\` · *Ctrl+Click to open stub*`);
+        return new vscode.Hover(md, wordRange);
+      }
+    }
 
-    const md = new vscode.MarkdownString();
-    md.appendCodeblock(`R.${target.type}.${target.name}`, 'kotlin');
-    if (target.preview) md.appendMarkdown(`\n**Value:** \`${target.preview}\`\n`);
-    md.appendMarkdown(`\nSource: \`${path.relative(mod.dir, target.filePath)}:${target.line}\``);
-    return new vscode.Hover(md, range);
+    return undefined;
   }
 
   provideCodeActions(
@@ -422,6 +459,39 @@ export class AndroidKotlinIntelliSenseProvider
       const optAll = new vscode.CodeAction('Optimize & Remove All Unused Imports', vscode.CodeActionKind.QuickFix);
       optAll.command = { command: 'androidStudio.optimizeImports', title: 'Optimize Kotlin Imports' };
       actions.push(optAll);
+    }
+
+    // 3b. Experimental / Beta API @OptIn Quick Fix
+    const expDoc = COMPOSE_API_DOCS[word];
+    if (expDoc?.experimental) {
+      const docText = document.getText();
+      const optInName = expDoc.experimental;
+      if (!docText.includes(`@OptIn(${optInName}::class)`)) {
+        let compLine = -1;
+        for (let l = range.start.line; l >= 0; l--) {
+          if (/^\s*@Composable\b/.test(document.lineAt(l).text)) {
+            compLine = l;
+            break;
+          }
+        }
+        if (compLine >= 0) {
+          const optAction = new vscode.CodeAction(
+            `Add @OptIn(${optInName}::class)`,
+            vscode.CodeActionKind.QuickFix
+          );
+          optAction.isPreferred = true;
+          const edit = new vscode.WorkspaceEdit();
+          const indent = document.lineAt(compLine).text.match(/^[ \t]*/)?.[0] ?? '';
+          edit.insert(document.uri, new vscode.Position(compLine, 0), `${indent}@OptIn(${optInName}::class)\n`);
+          const expPkg = optInName === 'ExperimentalFoundationApi'
+            ? 'androidx.compose.foundation.ExperimentalFoundationApi'
+            : 'androidx.compose.material3.ExperimentalMaterial3Api';
+          const impEdit = createImportEditIfMissing(document, docText, expPkg);
+          if (impEdit) edit.insert(document.uri, impEdit.range.start, impEdit.newText);
+          optAction.edit = edit;
+          actions.push(optAction);
+        }
+      }
     }
 
     // 4. Flutter-style Compose Refactorings (Wrap with Column/Row/Box/Card, Convert Row<->Column<->Box, Center, Unwrap)

@@ -511,13 +511,6 @@ export class KotlinLspManager {
       }),
       vscode.workspace.onDidCloseTextDocument((doc) => {
         this.syntaxDiagnostics.delete(doc.uri);
-      }),
-      vscode.workspace.onWillSaveTextDocument((e) => {
-        if (e.document.languageId !== 'kotlin' && !e.document.fileName.endsWith('.kt')) return;
-        const edits = computeComposeAutoImportEdits(e.document);
-        if (edits.length > 0) {
-          e.waitUntil(Promise.resolve(edits));
-        }
       })
     );
   }
@@ -1506,7 +1499,7 @@ const COMPOSE_AUTO_IMPORTS: Array<{ pattern: RegExp; symbol: string; fqn: string
   { pattern: /\benableEdgeToEdge\s*\(/, symbol: 'enableEdgeToEdge', fqn: 'androidx.activity.enableEdgeToEdge' },
 ];
 
-function computeComposeAutoImportEdits(doc: vscode.TextDocument): vscode.TextEdit[] {
+export function computeComposeAutoImportEdits(doc: vscode.TextDocument): vscode.TextEdit[] {
   const text = doc.getText();
   if (!/@Composable|androidx\.compose\.|setContent\s*\{/.test(text)) {
     return [];
@@ -1525,6 +1518,17 @@ function computeComposeAutoImportEdits(doc: vscode.TextDocument): vscode.TextEdi
   for (const entry of COMPOSE_AUTO_IMPORTS) {
     if (entry.pattern.test(text) && !new RegExp(`^import\\s+${entry.fqn.replace(/\./g, '\\.')}\\s*$`, 'm').test(text)) {
       toAdd.push(`import ${entry.fqn}`);
+    }
+  }
+
+  // Auto-import Icons.Default.<Name> / Icons.Filled.<Name> / Icons.Outlined.<Name> / Icons.Rounded.<Name>
+  const iconMatches = text.matchAll(/\bIcons\.(Default|Filled|Outlined|Rounded)\.([A-Z][A-Za-z0-9_]*)\b/g);
+  for (const im of iconMatches) {
+    const styleDir = im[1] === 'Outlined' ? 'outlined' : im[1] === 'Rounded' ? 'rounded' : 'filled';
+    const fqn = `androidx.compose.material.icons.${styleDir}.${im[2]}`;
+    const stmt = `import ${fqn}`;
+    if (!toAdd.includes(stmt) && !new RegExp(`^import\\s+${fqn.replace(/\./g, '\\.')}\\s*$`, 'm').test(text)) {
+      toAdd.push(stmt);
     }
   }
 

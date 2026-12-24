@@ -23,7 +23,8 @@ import {
   AndroidDebugAdapterDescriptorFactory,
   AndroidDebugConfigurationProvider,
 } from './debug/androidDebugAdapter';
-import { KotlinLspManager } from './lsp/kotlinLspManager';
+import { computeComposeAutoImportEdits, KotlinLspManager } from './lsp/kotlinLspManager';
+import { COMPOSE_API_DOCS, renderComposeStubFile } from './providers/composeDocsCatalog';
 import { AndroidPreviewWebviewProvider } from './preview/previewWebviewProvider';
 import { AndroidKotlinIntelliSenseProvider } from './providers/androidCompletionProvider';
 import { AndroidColorProvider, AndroidGutterDecorator } from './providers/androidGutterAndColorProvider';
@@ -137,7 +138,38 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.debug.registerDebugAdapterDescriptorFactory(
       'android-kotlin',
       new AndroidDebugAdapterDescriptorFactory(state, adb, gradle)
-    )
+    ),
+    vscode.workspace.registerTextDocumentContentProvider('android-studio-stub', {
+      provideTextDocumentContent(uri: vscode.Uri): string {
+        const sym = path.basename(uri.path, '.kt');
+        const doc = COMPOSE_API_DOCS[sym];
+        return doc ? renderComposeStubFile(doc) : `// Stub not found for ${sym}`;
+      },
+    }),
+    vscode.workspace.onWillSaveTextDocument((e) => {
+      if (e.document.languageId !== 'kotlin' && !e.document.fileName.endsWith('.kt')) return;
+      const edits = computeComposeAutoImportEdits(e.document);
+      if (edits.length > 0) {
+        e.waitUntil(Promise.resolve(edits));
+      }
+    }),
+    (() => {
+      let autoImportTimer: NodeJS.Timeout | undefined;
+      return vscode.workspace.onDidChangeTextDocument((e) => {
+        const doc = e.document;
+        if (doc.languageId !== 'kotlin' && !doc.fileName.endsWith('.kt')) return;
+        if (e.contentChanges.length === 0) return;
+        if (autoImportTimer) clearTimeout(autoImportTimer);
+        autoImportTimer = setTimeout(async () => {
+          const edits = computeComposeAutoImportEdits(doc);
+          if (edits.length > 0) {
+            const wsEdit = new vscode.WorkspaceEdit();
+            wsEdit.set(doc.uri, edits);
+            await vscode.workspace.applyEdit(wsEdit);
+          }
+        }, 900);
+      });
+    })()
   );
 
   const wrapperAutoAttempted = new Set<string>();
